@@ -62,9 +62,9 @@ Results from the fast stores appear in 1–2 seconds. Products from shops found 
 
 ## How it picks "the best"
 
-1. **Understands the description.** A built-in English/Romanian vocabulary finds the product type (headphones = căști), the features, the budget, the excluded words and any model codes. Romanian diacritics, "5 l" vs "5l" and spelling variants are handled. On macOS 26, Apple's on-device model also reads long conversational descriptions.
+1. **Understands the description.** A built-in English/Romanian vocabulary finds the product type (headphones = căști), the features, the budget, the excluded words and any model codes. About 300 product types are known in both languages (ghiozdan = backpack, căciulă = beanie, drujbă = chainsaw…). Romanian diacritics, "5 l" vs "5l", spelling variants and misspelled brands ("carhart" → Carhartt, "samsumg" → Samsung) are handled. On macOS 26, Apple's on-device model also reads long conversational descriptions.
 2. **Searches everywhere in parallel.** It queries the store sources and runs a normal web search (DuckDuckGo and Bing, organic results only). Then it visits every shop that comes up, reading its products from schema.org data or from its product grid. If a shop's page isn't a listing for your search, it uses that shop's own search box. Each source has its own time limit, so a slow or broken site never blocks the others.
-3. **Removes the noise:** ads and sponsored items, out-of-stock items, anything outside your budget, anything containing words you excluded, accessories ("case for…") when you asked for the device, and products of a different type.
+3. **Removes the noise:** ads and sponsored items, out-of-stock items, anything outside your budget, anything containing words you excluded, accessories ("case for…") when you asked for the device, products of a different type (empty filter bags when you asked for drip coffee bags), and anything missing a brand or model you typed (a Carhartt beanie when you asked for a Carhartt backpack).
 4. **Ranks:** 60% how well it matches (right product type plus the features you asked for) and 40% quality (a Bayesian rating average, so few reviews count less, plus popularity). The shops' own ordering, where paid placement lives, is ignored.
 5. **De-duplicates** the same product sold in several shops and shows "+N" other shops.
 
@@ -81,10 +81,13 @@ swift run pf --no-apple "..."                                  # without Apple I
 ## Tests
 
 ```bash
-swift run pf-tests          # 638 offline checks: store parsers on saved real pages, the any-shop reader,
-                            # query understanding, ranking, ad removal, timeouts, blocked stores, partial results
-./scripts/usage_test.sh     # live usage tests: 21 real searches; every result is checked for no ads, working
-                            # https links, budget, product type, excluded words, duplicates; 2+ sources answering
+swift run pf-tests          # 1,051 offline checks: store parsers on saved real pages, the any-shop reader,
+                            # query understanding (RO + EN), brand typos, ranking, ad removal, timeouts,
+                            # blocked stores, partial results
+./scripts/usage_test.sh     # live usage tests: 121 real searches in Romanian and English (scripts/queries.txt).
+                            # Every result must contain what was asked for (e.g. "carhartt" and a backpack word),
+                            # plus no ads, working https links, budget, excluded words, no duplicates
+./scripts/usage_test.sh --apple   # the same with Apple Intelligence on
 ```
 
 (These run with only the Command Line Tools; Xcode isn't needed.)

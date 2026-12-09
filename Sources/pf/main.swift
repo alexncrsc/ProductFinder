@@ -3,6 +3,8 @@ import ProductFinderCore
 
 // Usage: pf [--no-apple] [--only eMAG,Amazon] [--all] "your product description"
 var args = Array(CommandLine.arguments.dropFirst())
+/// --require "carhartt ; ghiozdan/backpack/rucsac": every result title must contain one alternative of each part.
+var required = ""
 // Developer helper: pf --fetch URL OUTFILE  (saves a page fetched exactly like the app does)
 if args.first == "--fetch", args.count == 3, let u = URL(string: args[1]) {
     do {
@@ -35,6 +37,7 @@ while !args.isEmpty {
     case "--raw": rawMode = true
     case "--check": checkMode = true
     case "--expect-none": expectNone = true
+    case "--require": if !args.isEmpty { required = args.removeFirst() }
     case "--only": if !args.isEmpty { sources = Set(args.removeFirst().split(separator: ",").map(String.init)) }
     default: queryWords.append(a)
     }
@@ -91,12 +94,17 @@ if checkMode {
             problems.append("under minimum: \(p.formattedPrice ?? "")")
         }
         if let t = r.query.productType, !x.matchedTerms.contains(t.display) { problems.append("type '\(t.display)' not matched: \(p.title.prefix(50))") }
+        let titleDoc = TextMatch.Doc(p.title + " " + (p.category ?? ""))
+        for part in required.split(separator: ";") {
+            let alts = part.split(separator: "/").map { TextMatch.fold($0.trimmingCharacters(in: .whitespaces)) }.filter { !$0.isEmpty }
+            if !alts.isEmpty && !alts.contains(where: titleDoc.has) { problems.append("missing '\(alts.joined(separator: "/"))': \(p.title.prefix(60))") }
+        }
         for n in r.query.negatives where TextMatch.Doc(p.title).has(n.forms[0]) { problems.append("excluded word '\(n.display)' present: \(p.title.prefix(40))") }
     }
     let stores = Set(r.products.map { $0.product.store })
     let line = String(format: "%5.1fs %2d results %d stores", secs, r.products.count, stores.count)
     if problems.isEmpty { print("✓ \(line)  \(raw)") }
-    else { print("✗ \(line)  \(raw)"); for p in problems.prefix(4) { print("     - \(p)") } }
+    else { print("✗ \(line)  \(raw)"); for p in problems.prefix(6) { print("     - \(p)") } }
     exit(problems.isEmpty ? 0 : 1)
 }
 let result = await engine.search(raw, options: .init(enabledSources: sources, useAppleModel: useApple, maxResults: showAll ? 30 : 10))

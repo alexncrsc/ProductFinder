@@ -72,6 +72,7 @@ public struct Ranker: Sendable {
         let embedding = useEmbeddings ? NLEmbedding.sentenceEmbedding(for: .english) : nil
         let accessoryQuery = q.groups.contains { g in g.forms.contains(where: { Lexicon.accessoryWords.contains($0) }) }
         let typeGroup = q.productType
+        let requiredCount = q.groups.filter(Self.isRequired).count
         let asked = q.groups.flatMap(\.forms).joined(separator: " ")
         // If the query mentions any of them ("drip coffee filter bags"), the user wants that product: no exclusion.
         let otherWords = typeGroup.map(Lexicon.differentProductWords(for:)) ?? []
@@ -86,10 +87,12 @@ public struct Ranker: Sendable {
             var typeScore = 1.0
             var attrGot = 0.0, attrTotal = 0.0
             var matched: [String] = []
+            var missingRequired = 0
             for (gi, g) in q.groups.enumerated() {
                 let inTitle = g.forms.contains(where: d.has)
                 let inCat = !inTitle && g.forms.contains(where: c.has)
                 if inTitle || inCat { matched.append(g.display) }
+                else if Self.isRequired(g) { missingRequired += 1 }
                 if g.isProductType {
                     typeScore = inTitle ? 1 : (inCat ? 0.8 : 0)
                 } else {
@@ -102,6 +105,10 @@ public struct Ranker: Sendable {
             let typeMatched = typeScore > 0
             // You asked for a drill: a screwdriver that is also "cordless" is not a result.
             if typeGroup != nil && !typeMatched { continue }
+            // Words the app doesn't know (brands, models, rare product names) must be there: "carhartt
+            // ghiozdan" is neither any Carhartt item nor any backpack. Known features (bluetooth, mechanical)
+            // only lower the score when missing. Several unknown words may miss one (half in long descriptions).
+            if missingRequired > Self.allowedMissing(requiredCount: requiredCount) { continue }
             // You asked for drip coffee bags: empty filter bags are a different product.
             if otherProduct.contains(where: d.has) { continue }
             var relevance: Double
@@ -190,6 +197,15 @@ public struct Ranker: Sendable {
         }
 
         return Outcome(ranked: final, sponsoredRemoved: sponsored, filteredOut: items.count - sponsored - final.count)
+    }
+
+    /// A word the lexicon doesn't know: a brand, model or rare product name the user typed on purpose.
+    static func isRequired(_ g: TermGroup) -> Bool {
+        !g.isProductType && !Lexicon.softTerms.contains(g.en) && !g.forms.contains(where: Lexicon.knownForms.contains)
+    }
+
+    static func allowedMissing(requiredCount n: Int) -> Int {
+        n <= 2 ? 0 : (n <= 4 ? 1 : n / 2)
     }
 
     /// "wh-1000xm5", "rtx4070", "15" (as in iPhone 15) — but not sizes like "5l", "65w", "16gb".

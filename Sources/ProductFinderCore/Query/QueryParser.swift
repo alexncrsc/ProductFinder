@@ -126,6 +126,11 @@ public enum QueryParser {
             guard w.count >= 2 || w.rangeOfCharacter(from: .decimalDigits) != nil else { continue }
             guard !groups.contains(where: { $0.group.forms.contains(w) }) else { continue }
             let hasDigit = w.rangeOfCharacter(from: .decimalDigits) != nil
+            if let brand = Brands.correction(for: w) {
+                // A misspelled brand: search the shops for the right spelling, match titles with either.
+                groups.append((offset, TermGroup(display: brand, forms: [brand, w], en: brand, ro: brand, isProductType: false, weight: 2.0)))
+                continue
+            }
             groups.append((offset, TermGroup(display: w, forms: [w], en: w, ro: w, isProductType: false, weight: hasDigit ? 1.5 : 2.0)))
         }
 
@@ -168,8 +173,7 @@ public enum QueryParser {
             ordered.insert(g, at: 0)
         }
         // Colors and audience words narrow store search too much; keep them for ranking only.
-        let narrowing: Set<String> = ["black", "white", "blue", "red", "grey", "pink", "green", "kids", "men", "women", "large", "small", "travel", "office", "running", "sport", "outdoor", "quiet", "portable", "smart", "electric"]
-        let core = ordered.filter { !narrowing.contains($0.en) }.prefix(q.interpretedByAppleModel ? 3 : 6)
+        let core = ordered.filter { !Lexicon.softTerms.contains($0.en) }.prefix(q.interpretedByAppleModel ? 3 : 6)
         q.storeQueryRO = core.map(\.ro).joined(separator: " ")
         q.storeQueryEN = core.map(\.en).joined(separator: " ")
         if q.storeQueryRO.isEmpty { q.storeQueryRO = TextMatch.fold(q.raw) }

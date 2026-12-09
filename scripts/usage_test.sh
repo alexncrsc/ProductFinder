@@ -1,43 +1,25 @@
 #!/bin/bash
-# Usage tests: real searches against the live shops, checking the app's promises on every result
-# (no ads, working https links, budget respected, product type matched, excluded words absent,
-# no duplicates, at least two sources answering). Needs internet. Run: ./scripts/usage_test.sh
+# Usage tests: real searches against the live shops, in Romanian and English. Checks the app's promises
+# on every result (no ads, working https links, budget, product type, excluded words, no duplicates,
+# at least two sources answering) and, from scripts/queries.txt, that every result title really contains
+# what was asked for. Needs internet. Run: ./scripts/usage_test.sh   (add --apple to use Apple's model)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 swift build -c release --product pf >/dev/null 2>&1 || { echo "build failed"; exit 1; }
 PF=.build/release/pf
+APPLE="--no-apple"; [ "${1:-}" = "--apple" ] && APPLE=""
 
-QUERIES=(
-  "casti wireless noise cancelling sub 500 lei"
-  "noise cancelling headphones under 300 eur"
-  "mechanical keyboard tkl"
-  "tastatura mecanica"
-  "air fryer 5l"
-  "laptop backpack waterproof under 300 lei"
-  "iphone 15 case"
-  "aspirator robot fara sac"
-  "sony wh-1000xm5"
-  "cafea boabe arabica"
-  "rasnita cafea manuala"
-  "insulated travel mug 500ml"
-  "parfum femei"
-  "tricou bumbac barbati"
-  "yoga mat"
-  "hrana pisici sterilizate"
-  "lego technic"
-  "monitor 27 inch 144hz"
-  "bormasina fara fir"
-  "smartwatch without subscription"
-)
-
-pass=0; fail=0
-for q in "${QUERIES[@]}"; do
-  if $PF --no-apple --check "$q"; then pass=$((pass+1)); else fail=$((fail+1)); fi
+pass=0; fail=0; failed=()
+while IFS= read -r line; do
+  [[ -z "$line" || "$line" == \#* ]] && continue
+  q="$(echo "${line%%|*}" | xargs)"; req="$(echo "${line#*|}" | xargs)"
+  if $PF $APPLE --check --require "$req" "$q"; then pass=$((pass+1)); else fail=$((fail+1)); failed+=("$q"); fi
   sleep 1
-done
+done < scripts/queries.txt
 # Nonsense must give nothing rather than random products.
-if $PF --no-apple --check --expect-none "xqzv blorptastic"; then pass=$((pass+1)); else fail=$((fail+1)); fi
+if $PF $APPLE --check --expect-none "xqzv blorptastic"; then pass=$((pass+1)); else fail=$((fail+1)); failed+=("xqzv blorptastic"); fi
 
 echo ""
 echo "Usage tests: $pass passed, $fail failed"
+for f in "${failed[@]+"${failed[@]}"}"; do echo "  failed: $f"; done
 [ "$fail" -eq 0 ]

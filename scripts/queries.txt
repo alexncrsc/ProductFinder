@@ -1,0 +1,131 @@
+# Live usage test queries: <query> | <required words>
+# Every result title must contain one alternative (a/b/c) of each ;-separated part, in any language.
+# Romanian and English on purpose: the app must understand both.
+
+# Electronics
+casti wireless noise cancelling sub 500 lei | casti/headphones/earbuds/headset/casca
+noise cancelling headphones under 300 eur | casti/headphones/earbuds/headset/casca
+mechanical keyboard tkl | tastatura/keyboard
+tastatura mecanica | tastatura/keyboard
+mouse wireless | mouse
+monitor 27 inch 144hz | monitor
+laptop gaming | laptop/notebook
+sony wh-1000xm5 | wh-1000xm5/wh1000xm5/1000xm5
+iphone 15 case | iphone 15 ; husa/case/cover
+husa iphone 15 | iphone 15 ; husa/case/cover
+incarcator usb-c 65w | incarcator/charger/adaptor/adapter/alimentator
+baterie externa 20000mah | baterie externa/power bank/powerbank/acumulator extern
+boxa bluetooth portabila | boxa/speaker/difuzor
+smartwatch without subscription | smartwatch/smart watch/ceas
+televizor 55 inch | televizor/tv/television
+webcam 1080p | webcam/camera web
+ssd 1tb nvme | ssd
+router wifi 6 | router
+e-reader | ebook/e-reader/ereader/kindle/kobo/pocketbook
+casti gaming | casti/headphones/headset/casca
+# Home & kitchen
+air fryer 5l | friteuza/air fryer/airfryer/fryer
+friteuza cu aer cald | friteuza/air fryer/airfryer/fryer
+aspirator robot fara sac | aspirator/vacuum
+espressor automat | espressor/espresso/coffee machine/cafetiera
+rasnita cafea manuala | rasnita/grinder
+fierbator electric | fierbator/kettle
+insulated travel mug 500ml | cana/mug/termos/tumbler/thermos/cup
+cana termica | cana/mug/termos/tumbler/thermos/cup
+tigaie antiaderenta | tigaie/pan/wok
+set cutite bucatarie | cutit/cutite/knife/knives
+blender smoothie | blender
+saltea 160x200 | saltea/mattress
+perna ortopedica | perna/pillow
+lenjerie de pat bumbac | lenjerie/bedding/duvet/bed linen
+covor living | covor/rug/carpet
+lampa birou led | lampa/lamp/veioza/light
+purificator de aer | purificator/purifier
+uscator de par | uscator/dryer/foehn
+periuta electrica | periuta/toothbrush
+# Fashion & bags
+carhartt ghiozdan | carhartt ; ghiozdan/backpack/rucsac/rucksack
+carhart ghiozdan | carhartt ; ghiozdan/backpack/rucsac/rucksack
+rucsac laptop | rucsac/backpack/ghiozdan
+laptop backpack waterproof under 300 lei | rucsac/backpack/ghiozdan
+geanta de umar dama | geanta/bag/poseta
+north face jacket | north face ; geaca/jacket/jacheta
+geaca de iarna barbati | geaca/jacket/jacheta/parka
+nike air force 1 | air force
+adidasi alergare | adidasi/pantofi/shoes/sneakers/incaltaminte
+tricou bumbac barbati | tricou/t-shirt/tshirt/tee
+hanorac cu gluga | hanorac/hoodie/sweatshirt/bluza
+blugi slim | blugi/jeans
+caciula de iarna | caciula/beanie/hat
+ochelari de soare polarizati | ochelari/sunglasses
+portofel piele barbati | portofel/wallet
+parfum femei | parfum/perfume/eau de/fragrance/apa de
+sampon anti matreata | sampon/shampoo
+crema de fata spf | crema/cream/fluid/lotiune
+# Coffee & food
+cafea boabe arabica | cafea/coffee ; boabe/beans/bean
+coffee beans | cafea/coffee ; boabe/beans/bean
+coffee drip bags | drip
+cafea drip bag | drip
+ceai verde | ceai/tea
+miere de albine | miere/honey
+ulei de masline extravirgin | ulei/oil
+ciocolata neagra | ciocolata/chocolate
+proteina whey | protein/proteina/whey
+hrana pisici sterilizate | pisici/pisica/cat/feline
+hrana caini | caini/caine/dog/canine
+# Tools, garden, sport, kids
+bormasina fara fir | bormasina/masina de gaurit/drill/autofiletanta
+cordless drill | bormasina/masina de gaurit/drill/autofiletanta
+surubelnita electrica | surubelnita/screwdriver/autofiletanta
+masina de tuns iarba | masina de tuns/mower/motocositoare/tuns iarba
+gratar electric | gratar/grill/bbq
+yoga mat | yoga
+gantere reglabile | gantere/gantera/dumbbell/dumbbells
+bicicleta copii | bicicleta/bike/bicycle
+trotineta electrica | trotineta/scooter
+cort 4 persoane | cort/tent
+sac de dormit | sac de dormit/sleeping bag
+lego technic | lego ; technic
+puzzle 1000 piese | puzzle
+joc de societate | joc/game
+carucior copii | carucior/stroller/pram
+scaun auto copii | scaun auto/car seat/scaun
+chitara acustica | chitara/guitar
+anvelope iarna 205 55 r16 | anvelope/anvelopa/tire/tyre
+camera auto | camera/dash cam/dashcam
+# English phrasing
+wireless earbuds for running | casti/headphones/earbuds/headset/casca
+robot vacuum cleaner | aspirator/vacuum
+electric kettle | fierbator/kettle
+office chair ergonomic | scaun/chair
+standing desk | birou/desk
+water bottle stainless steel | sticla/bottle/termos/recipient
+winter jacket women | geaca/jacket/jacheta/parka
+leather wallet | portofel/wallet
+# Brand + product (both must be in every result), typos, mixed languages
+nike rucsac | nike ; rucsac/backpack/ghiozdan/rucksack
+adidas tricou | adidas ; tricou/t-shirt/tshirt/tee
+the north face geaca | north face ; geaca/jacket/jacheta/parka
+samsung televizor | samsung ; televizor/tv/television
+philips airfryer | philips ; friteuza/air fryer/airfryer/fryer
+bosch bormasina | bosch ; bormasina/masina de gaurit/drill/autofiletanta
+lavazza cafea boabe | lavazza ; cafea/coffee
+delonghi espressor | delonghi/de'longhi/de longhi ; espressor/espresso/coffee machine/cafetiera
+logitech mouse | logitech ; mouse
+jbl boxa | jbl ; boxa/speaker/difuzor
+samsumg galaxy s24 | samsung ; galaxy ; s24
+logitec tastatura | logitech ; tastatura/keyboard
+carhartt beanie | carhartt ; caciula/beanie/hat
+casti sony | sony ; casti/headphones/earbuds/headset/casca
+apple watch | apple watch
+kindle paperwhite | kindle ; paperwhite
+stanley cana termica | stanley ; cana/mug/termos/tumbler/thermos/cup/quencher/flask
+ochelari ray-ban | ray-ban/rayban/ray ban
+drujba stihl | stihl ; drujba/chainsaw/fierastrau
+tensiometru omron | omron ; tensiometru/blood pressure
+acvariu 60 litri | acvariu/aquarium
+lanterna frontala | lanterna/flashlight/headlamp/frontala
+papusa barbie | barbie
+manusi de iarna | manusi/gloves
+fular lana | fular/scarf/esarfa

@@ -252,4 +252,52 @@ enum MatchRegressionTests {
         // Romanian works too.
         expect(QueryParser.parse("cafea drip").productType?.forms.contains("drip bags") == true)
     }
+
+    static func everyWordMustMatch() {
+        func p(_ t: String) -> Product {
+            Product(title: t, url: URL(string: "https://x.ro/\(abs(t.hashValue))")!, imageURL: nil, price: 200, currency: "RON",
+                    rating: 4.7, reviewCount: 500, store: "eMAG")
+        }
+        let items = [p("Carhartt WIPSCRIPTER UNISEX - Caciula - black"), p("Ghiozdan gradinita copii, Cars"),
+                     p("Ghiozdan Carhartt Mini Classic, poliester, negru"), p("Carhartt 21L Classic Backpack")]
+        let q = QueryParser.parse("carhart ghiozdan")
+        expect(q.storeQueryRO.contains("carhartt") && q.storeQueryEN.contains("backpack"))
+        let r = Set(Ranker().rank(items, for: q).ranked.map(\.product.title))
+        expect(r == ["Ghiozdan Carhartt Mini Classic, poliester, negru", "Carhartt 21L Classic Backpack"])
+        // Colours and audiences are soft: a title without "negru" still counts.
+        let soft = Ranker().rank([p("Rucsac Carhartt 27L"), p("Rucsac Nike")], for: QueryParser.parse("rucsac carhartt negru")).ranked
+        expect(soft.map(\.product.title) == ["Rucsac Carhartt 27L"])
+        expect(Ranker.allowedMissing(requiredCount: 2) == 0 && Ranker.allowedMissing(requiredCount: 3) == 1)
+    }
+
+    static func brandTypos() {
+        expect(Brands.correction(for: "carhart") == "carhartt")
+        expect(Brands.correction(for: "samsumg") == "samsung")
+        expect(Brands.correction(for: "samsnug") == "samsung")
+        expect(Brands.correction(for: "logitec") == "logitech")
+        expect(Brands.correction(for: "delongi") == "delonghi")
+        // Real words near a brand are left alone.
+        for w in ["colombia", "garden", "salmon", "gigabytes", "mobile", "liquid", "sonor", "dream", "razor", "laptop", "negru", "iarna"] {
+            expect(Brands.correction(for: w) == nil, "\(w) must not be corrected")
+        }
+        expect(QueryParser.parse("cafea colombia").storeQueryRO == "cafea colombia")
+    }
+
+    static func lexiconIsConsistent() {
+        // A form in two entries would make the parser pick one at random.
+        var seen: [String: Int] = [:]
+        for (i, e) in Lexicon.entries.enumerated() {
+            for f in Set(e.allForms) {
+                if let j = seen[f], j != i { expect(false, "'\(f)' is in two lexicon entries") }
+                seen[f] = i
+            }
+            expect(!e.en.isEmpty && !e.ro.isEmpty)
+        }
+        // Romanian and English find the same concept.
+        for (ro, en) in [("ghiozdan", "backpack"), ("caciula", "beanie"), ("drujba", "chainsaw"), ("tensiometru", "blood pressure monitor"),
+                         ("acvariu", "aquarium"), ("lanterna", "flashlight"), ("furtun", "garden hose"), ("papusa", "doll")] {
+            expect(QueryParser.parse(ro).productType?.en == QueryParser.parse(en).productType?.en, "\(ro) / \(en)")
+            expect(QueryParser.parse(ro).storeQueryEN == QueryParser.parse(en).storeQueryEN)
+        }
+    }
 }

@@ -6,9 +6,9 @@ nonisolated(unsafe) var checks = 0
 
 struct RequireError: Error {}
 
-func expect(_ condition: @autoclosure () -> Bool, file: String = #fileID, line: Int = #line) {
+func expect(_ condition: @autoclosure () -> Bool, _ note: @autoclosure () -> String = "", file: String = #fileID, line: Int = #line) {
     checks += 1
-    if !condition() { failures.append("\(file):\(line)") }
+    if !condition() { let n = note(); failures.append("\(file):\(line)" + (n.isEmpty ? "" : " (\(n))")) }
 }
 
 func require<T>(_ value: T?, file: String = #fileID, line: Int = #line) throws -> T {
@@ -84,6 +84,9 @@ run("region of web shops", WebTests.regionOfWebShops)
 run("loose phrase matching", MatchRegressionTests.loosePhrase)
 run("a different product type is never shown", MatchRegressionTests.wrongProductTypeExcluded)
 run("drip coffee bags are not empty filter bags", MatchRegressionTests.dripBagsNotFilters)
+run("every word of a short search must match", MatchRegressionTests.everyWordMustMatch)
+run("misspelled brands are corrected, real words are not", MatchRegressionTests.brandTypos)
+run("lexicon has no duplicate forms; RO and EN agree", MatchRegressionTests.lexiconIsConsistent)
 
 print("Search engine resilience")
 await runAsync("fast stores are shown before the web round ends", PartialTests.fastStoresShowFirst)

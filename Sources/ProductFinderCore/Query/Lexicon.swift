@@ -122,6 +122,7 @@ enum Lexicon {
         .init(en: ["coffee beans", "whole bean coffee", "coffee bean"], ro: ["cafea boabe", "cafea in boabe"], isProductType: true),
         .init(en: ["ground coffee"], ro: ["cafea macinata"], isProductType: true),
         .init(en: ["coffee capsules", "coffee pods", "capsules", "pods"], ro: ["capsule cafea", "capsule"], isProductType: true),
+        .init(en: ["drip coffee bags", "drip coffee bag", "coffee drip bags", "coffee drip bag", "drip bags", "drip bag", "drip coffee"], ro: ["cafea drip bag", "cafea drip", "plicuri drip"], isProductType: true),
         .init(en: ["coffee"], ro: ["cafea"], isProductType: true),
         .init(en: ["tea"], ro: ["ceai"], isProductType: true),
         .init(en: ["wine"], ro: ["vin"], isProductType: true),
@@ -248,6 +249,22 @@ enum Lexicon {
         "filter", "curea", "strap", "band", "sticker", "skin", "geanta", "bag", "pouch", "accesoriu",
         "accesorii", "accessory", "accessories", "set", "kit", "piese", "spare", "dop", "dopuri", "tips",
     ]
+
+    /// Words that turn a product into a different one: "drip coffee bags" are filled with coffee,
+    /// "drip coffee filter bags" are empty paper. A title with one of these words is excluded
+    /// unless the query itself asked for it.
+    static let differentProduct: [(forms: Set<String>, words: [String])] = [
+        (["drip coffee bags", "drip coffee bag", "coffee drip bags", "coffee drip bag", "drip bags", "drip bag", "drip coffee", "cafea drip bag", "cafea drip", "plicuri drip"],
+         ["filter", "filters", "filtre", "paper", "hartie", "disposable", "empty", "goale", "packaging", "pouches", "dripper"]),
+        (["coffee beans", "whole bean coffee", "coffee bean", "cafea boabe", "cafea in boabe"],
+         ["grinder", "rasnita", "storage", "canister", "recipient", "container", "jar"]),
+        (["coffee capsules", "coffee pods", "capsule cafea"],
+         ["refillable", "reusable", "reutilizabile", "reutilizabila", "holder", "dispenser", "organizer"]),
+    ]
+
+    static func differentProductWords(for group: TermGroup) -> [String] {
+        differentProduct.first { !$0.forms.isDisjoint(with: group.forms) }?.words ?? []
+    }
 
     /// Words that signal "price matters".
     static let cheapWords: Set<String> = ["cheap", "cheapest", "budget", "affordable", "ieftin", "ieftina", "ieftine", "ieftini", "accesibil"]

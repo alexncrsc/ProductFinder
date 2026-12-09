@@ -232,4 +232,24 @@ enum MatchRegressionTests {
                                p("Bormasina fara fir Bosch GSR 12V")], for: q).ranked
         expect(r.map(\.product.title) == ["Bormasina fara fir Bosch GSR 12V"])
     }
+
+    static func dripBagsNotFilters() {
+        func p(_ t: String) -> Product {
+            Product(title: t, url: URL(string: "https://x.ro/\(abs(t.hashValue))")!, imageURL: nil, price: 60, currency: "RON",
+                    rating: 4.7, reviewCount: 500, store: "Amazon.com")
+        }
+        let items = [p("100Pcs Portable Coffee Filter Paper Bags,Hanging Ear Drip Coffee Bag"),
+                     p("500 Pcs Drip Coffee Filter Bags Single Serve Coffee Filters Disposable"),
+                     p("Mix Drop Drip Coffe Bags - Single Origins / 12 drip bags"),
+                     p("Drip Coffee Bags Colombia Specialty, 10 x 10g")]
+        let q = QueryParser.parse("coffee drip bags")
+        expect(q.productType?.forms.contains("drip bags") == true)
+        let r = Ranker().rank(items, for: q).ranked.map(\.product.title)
+        expect(Set(r) == ["Mix Drop Drip Coffe Bags - Single Origins / 12 drip bags", "Drip Coffee Bags Colombia Specialty, 10 x 10g"])
+        // Asking for the filters themselves still finds them.
+        let f = Ranker().rank(items, for: QueryParser.parse("drip coffee filter bags")).ranked.map(\.product.title)
+        expect(f.contains("500 Pcs Drip Coffee Filter Bags Single Serve Coffee Filters Disposable"))
+        // Romanian works too.
+        expect(QueryParser.parse("cafea drip").productType?.forms.contains("drip bags") == true)
+    }
 }

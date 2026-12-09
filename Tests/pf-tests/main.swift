@@ -83,6 +83,7 @@ run("finding a shop's own search", WebTests.shopSearchURL)
 run("region of web shops", WebTests.regionOfWebShops)
 run("loose phrase matching", MatchRegressionTests.loosePhrase)
 run("a different product type is never shown", MatchRegressionTests.wrongProductTypeExcluded)
+run("drip coffee bags are not empty filter bags", MatchRegressionTests.dripBagsNotFilters)
 
 print("Search engine resilience")
 await runAsync("fast stores are shown before the web round ends", PartialTests.fastStoresShowFirst)

@@ -72,6 +72,10 @@ public struct Ranker: Sendable {
         let embedding = useEmbeddings ? NLEmbedding.sentenceEmbedding(for: .english) : nil
         let accessoryQuery = q.groups.contains { g in g.forms.contains(where: { Lexicon.accessoryWords.contains($0) }) }
         let typeGroup = q.productType
+        let asked = q.groups.flatMap(\.forms).joined(separator: " ")
+        // If the query mentions any of them ("drip coffee filter bags"), the user wants that product: no exclusion.
+        let otherWords = typeGroup.map(Lexicon.differentProductWords(for:)) ?? []
+        let otherProduct = TextMatch.Doc(asked + " " + q.raw).hasAny(otherWords) ? [] : otherWords
 
         var scored: [RankedProduct] = []
         for i in pool.indices where keep[i] {
@@ -98,6 +102,8 @@ public struct Ranker: Sendable {
             let typeMatched = typeScore > 0
             // You asked for a drill: a screwdriver that is also "cordless" is not a result.
             if typeGroup != nil && !typeMatched { continue }
+            // You asked for drip coffee bags: empty filter bags are a different product.
+            if otherProduct.contains(where: d.has) { continue }
             var relevance: Double
             if typeGroup == nil { relevance = attrCoverage }
             else if attrTotal == 0 { relevance = typeScore }

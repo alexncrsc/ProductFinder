@@ -1,0 +1,93 @@
+import Foundation
+
+// Minimal test harness: Swift Testing / XCTest need Xcode to run, this needs only the Command Line Tools.
+nonisolated(unsafe) var failures: [String] = []
+nonisolated(unsafe) var checks = 0
+
+struct RequireError: Error {}
+
+func expect(_ condition: @autoclosure () -> Bool, file: String = #fileID, line: Int = #line) {
+    checks += 1
+    if !condition() { failures.append("\(file):\(line)") }
+}
+
+func require<T>(_ value: T?, file: String = #fileID, line: Int = #line) throws -> T {
+    checks += 1
+    guard let value else { failures.append("\(file):\(line) (required value was nil)"); throw RequireError() }
+    return value
+}
+
+func run(_ name: String, _ body: () throws -> Void) {
+    let before = failures.count
+    do { try body() } catch { failures.append("\(name): threw \(error)") }
+    print(failures.count == before ? "  ✓ \(name)" : "  ✗ \(name)  ← \(failures[before...].joined(separator: ", "))")
+}
+
+func runAsync(_ name: String, _ body: () async throws -> Void) async {
+    let before = failures.count
+    do { try await body() } catch { failures.append("\(name): threw \(error)") }
+    print(failures.count == before ? "  ✓ \(name)" : "  ✗ \(name)  ← \(failures[before...].joined(separator: ", "))")
+}
+
+print("Store parsers")
+let sp = StoreParserTests()
+run("eMAG parses cards", sp.emagParsesCards)
+run("CEL parses cards", sp.celParsesCards)
+run("Amazon parses + flags sponsored", sp.amazonParsesAndFlagsSponsored)
+run("challenge detection", sp.challengeDetection)
+run("price parsing", sp.priceParsing)
+
+print("Query parser")
+let qp = QueryParserTests()
+run("Romanian budget + translation", qp.romanianBudgetAndTranslation)
+run("English head noun is last", qp.englishHeadNounIsLast)
+run("'for' clause keeps head", qp.forClauseKeepsHead)
+run("euro budget converted", qp.euroBudgetConverted)
+run("range budget", qp.rangeBudget)
+run("size is not a price", qp.sizeIsNotAPrice)
+run("negatives + 'fara fir'", qp.negativesAndWirelessRomanian)
+run("cheap flag", qp.cheapFlag)
+run("model code matching", qp.modelCodeMatching)
+run("diacritics folded", qp.diacriticsFolded)
+
+print("Apple model merge")
+let am = AppleMergeTests()
+run("unlabeled answer understood", am.unlabeledAnswerIsUnderstood)
+run("labeled answer + cheap", am.labeledAnswerAndCheap)
+run("garbage ignored", am.garbageIsIgnored)
+run("short query keeps user words", am.shortQueryKeepsUserWords)
+
+print("Ranker")
+let rk = RankerTests()
+run("sponsored / out of stock never shown", rk.sponsoredAndOutOfStockNeverShown)
+run("budget respected", rk.budgetIsRespected)
+run("many good reviews beat few perfect", rk.manyGoodReviewsBeatFewPerfectOnes)
+run("accessories demoted", rk.accessoriesAreDemoted)
+run("irrelevant items dropped", rk.irrelevantItemsDropped)
+run("duplicates across stores merged", rk.duplicatesAcrossStoresMerged)
+run("named model is mandatory", rk.namedModelIsMandatory)
+run("negative terms excluded", rk.negativeTermsExcluded)
+run("nonsense words give no results", rk.nonsenseWordsGiveNoResults)
+
+print("Any-shop reader & web search")
+run("JSON-LD shop page (real)", WebTests.jsonLDShop)
+run("product-grid shop pages (real)", WebTests.gridShop)
+run("JSON-LD edge cases", WebTests.jsonLDEdgeCases)
+run("grid edge cases (sale price, ads, banners, foreign links)", WebTests.gridEdgeCases)
+run("price formats", WebTests.priceParsing)
+run("Auchan API", WebTests.auchan)
+run("DuckDuckGo organic results", WebTests.duckDuckGo)
+run("Bing organic results", WebTests.bing)
+run("choosing shops to visit", WebTests.pickShops)
+run("finding a shop's own search", WebTests.shopSearchURL)
+run("region of web shops", WebTests.regionOfWebShops)
+run("loose phrase matching", MatchRegressionTests.loosePhrase)
+run("a different product type is never shown", MatchRegressionTests.wrongProductTypeExcluded)
+
+print("Search engine resilience")
+await runAsync("fast stores are shown before the web round ends", PartialTests.fastStoresShowFirst)
+await runAsync("one store failing / hanging does not break the search", EngineTests.failingAndSlowStores)
+await runAsync("blocked store is skipped for a while", EngineTests.blockedStoreCoolsDown)
+
+print("\n\(checks) checks, \(failures.count) failed")
+exit(failures.isEmpty ? 0 : 1)

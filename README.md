@@ -1,0 +1,121 @@
+# ProductFinder
+
+**Find the best products, not the sponsored ones.** ProductFinder is a free macOS menu bar app. Click the bag icon next to the battery, describe what you want in English or Romanian, and it searches online shops at once: big stores and the small shops a normal web search finds. It then shows you the products that really match your description, ranked by honest ratings, with every ad and sponsored listing removed.
+
+- 🌐 **Every shop:** eMAG, CEL.ro, Auchan, Amazon, plus any online shop that a web search turns up (WooCommerce, Shopify, PrestaShop, Magento and custom stores are read automatically).
+- 🚫 **No ads:** sponsored, promoted and ad placements are detected and thrown away. Only organic web results are used.
+- ⭐ **Real reviews:** 4.8★ from 3,000 reviews beats 5.0★ from 2 reviews. Ratings are calibrated per store.
+- 🎯 **Matches your words:** "casti wireless noise cancelling sub 500 lei", "cafea boabe arabica" and "insulated travel mug 500ml" all work, including budgets ("under 300 eur", "sub 500 lei"), exclusions ("without subscription", "fara sac") and model numbers ("sony wh-1000xm5").
+- 🔒 **Private and free:** no account, no API keys, no LLM download. Optional on-device Apple Intelligence (macOS 26) helps with long, chatty descriptions; nothing leaves your Mac except the shop searches themselves.
+- 🪶 **Light:** about 70 MB of RAM, runs fine on an 8 GB MacBook Air.
+
+## Install
+
+You need a Mac with **macOS 14 (Sonoma) or newer**, Apple Silicon or Intel.
+
+### Option A: one line, no developer tools (recommended)
+
+Open **Terminal** (press ⌘ Space, type `Terminal`, press Return), paste this, and press Return:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/alexncrsc/ProductFinder/main/scripts/get.sh | bash
+```
+
+It downloads the latest release, puts **ProductFinder** in your Applications folder and opens it. That's it.
+
+### Option B: build it yourself from the source
+
+```bash
+git clone https://github.com/alexncrsc/ProductFinder.git
+cd ProductFinder
+./install.sh
+```
+
+If Apple's free **Command Line Tools** aren't installed yet, a system window will ask to install them. Click **Install**, wait for it to finish, then run `./install.sh` again. The first build takes 2–4 minutes.
+
+### Option C: download manually
+
+1. Download `ProductFinder.zip` from the [latest release](https://github.com/alexncrsc/ProductFinder/releases/latest) and double-click it.
+2. Drag **ProductFinder.app** into **Applications**.
+3. The app isn't notarized by Apple, so the first time **right-click it → Open → Open**. You only need to do this once.
+
+## Starts with your Mac
+
+ProductFinder turns on **Open at login** the first time it runs, so it's always in the menu bar after you restart. To change that, open the panel → settings (the sliders icon, or ⌘,) → **Open at login**. You can also manage it in **System Settings → General → Login Items**.
+
+## How to use
+
+1. Click the **bag icon** in the menu bar.
+2. Type what you want, the way you'd say it, and press **Return**:
+   - `noise cancelling headphones under 500 lei`
+   - `tastatura mecanica tkl`
+   - `cafea boabe arabica`
+   - `smartwatch without subscription`
+   - `quiet coffee machine for the office, not expensive`
+3. Browse the results with **← / →**, the arrows, or the thumbnails. **Return** opens the product in the shop; the 🔗 button copies the link.
+
+Results from the fast stores appear in 1–2 seconds. Products from shops found on the web are added a few seconds later; the "Web shops" chip shows a spinner while that's running.
+
+**Status chips** show what happened with each source: ✓ worked, ⚠ the shop is temporarily limiting requests (the others still answer), ✗ failed. The 👁‍🗨 number is how many ads were removed.
+
+**Settings:** choose which sources to search, turn Apple Intelligence on or off, show 5–20 results, and toggle Open at login.
+
+## How it picks "the best"
+
+1. **Understands the description.** A built-in English/Romanian vocabulary finds the product type (headphones = căști), the features, the budget, the excluded words and any model codes. Romanian diacritics, "5 l" vs "5l" and spelling variants are handled. On macOS 26, Apple's on-device model also reads long conversational descriptions.
+2. **Searches everywhere in parallel.** It queries the store sources and runs a normal web search (DuckDuckGo and Bing, organic results only). Then it visits every shop that comes up, reading its products from schema.org data or from its product grid. If a shop's page isn't a listing for your search, it uses that shop's own search box. Each source has its own time limit, so a slow or broken site never blocks the others.
+3. **Removes the noise:** ads and sponsored items, out-of-stock items, anything outside your budget, anything containing words you excluded, accessories ("case for…") when you asked for the device, and products of a different type.
+4. **Ranks:** 60% how well it matches (right product type plus the features you asked for) and 40% quality (a Bayesian rating average, so few reviews count less, plus popularity). The shops' own ordering, where paid placement lives, is ignored.
+5. **De-duplicates** the same product sold in several shops and shows "+N" other shops.
+
+## Command line (optional)
+
+The same engine works in Terminal:
+
+```bash
+swift run pf "casti wireless noise cancelling sub 500 lei"   # ranked results with scores and reasons
+swift run pf --raw --only Web "cafea boabe"                    # everything a source returned, ads marked
+swift run pf --no-apple "..."                                  # without Apple Intelligence
+```
+
+## Tests
+
+```bash
+swift run pf-tests          # 638 offline checks: store parsers on saved real pages, the any-shop reader,
+                            # query understanding, ranking, ad removal, timeouts, blocked stores, partial results
+./scripts/usage_test.sh     # live usage tests: 21 real searches; every result is checked for no ads, working
+                            # https links, budget, product type, excluded words, duplicates; 2+ sources answering
+```
+
+(These run with only the Command Line Tools; Xcode isn't needed.)
+
+## Uninstall
+
+Quit it from the panel (Quit, or ⌘Q while the panel is open), then delete **ProductFinder** from Applications. To also remove its settings:
+
+```bash
+defaults delete io.github.productfinder.app
+```
+
+## Troubleshooting
+
+- **"ProductFinder can't be opened because Apple cannot check it":** right-click the app → **Open** → **Open** (once). The one-line installer already does this for you.
+- **A source shows ⚠:** that shop is briefly limiting automated requests (Amazon does this sometimes). The search still works with the others, and the source is retried after two minutes.
+- **No icon in the menu bar:** on a MacBook with a notch, a full menu bar can hide icons behind the notch. Quit a few menu bar apps or use a menu bar manager.
+- **Results look off for a shop:** shops redesign their sites. Please open an issue with your search text.
+
+## Limitations
+
+- Shops that load their products only with JavaScript, or that block automated visitors (for example Altex, PC Garage, Flanco, evoMAG), can't be read directly. They may still appear through the web search.
+- Prices on Amazon are converted to lei with approximate exchange rates.
+- Ratings are only shown when a shop publishes them.
+
+## Building a release (maintainers)
+
+```bash
+./scripts/build_app.sh --universal                 # Apple Silicon + Intel app in build/
+ditto -c -k --keepParent build/ProductFinder.app ProductFinder.zip
+gh release create v$(cat VERSION) ProductFinder.zip --title "ProductFinder $(cat VERSION)"
+```
+
+Project layout: `Sources/ProductFinderCore` (query understanding, store and web sources, ranking), `Sources/ProductFinder` (the SwiftUI menu bar app), `Sources/pf` (command line), `Tests/pf-tests` (tests and saved pages).

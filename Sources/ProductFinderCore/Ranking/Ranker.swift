@@ -27,6 +27,19 @@ public struct Ranker: Sendable {
     public func rank(_ items: [Product], for q: SearchQuery) -> Outcome {
         let sponsored = items.filter(\.isSponsored).count
         var pool = items.filter { !$0.isSponsored && $0.inStock && $0.url.scheme == "https" && !$0.title.isEmpty }
+        // One listing can arrive twice (two pages of a shop link it): keep its most complete copy.
+        var firstAt: [URL: Int] = [:]
+        var unique: [Product] = []
+        func completeness(_ p: Product) -> Int { (p.price != nil ? 4 : 0) + (p.imageURL != nil ? 2 : 0) + (p.rating != nil ? 1 : 0) }
+        for p in pool {
+            if let i = firstAt[p.url] {
+                if completeness(p) > completeness(unique[i]) { unique[i] = p }
+            } else {
+                firstAt[p.url] = unique.count
+                unique.append(p)
+            }
+        }
+        pool = unique
 
         // Budget.
         pool = pool.filter { p in
@@ -45,12 +58,16 @@ public struct Ranker: Sendable {
         // Negatives, and exact model codes the user named ("wh-1000xm5", "iphone 15") are mandatory.
         let mandatory = q.groups.filter { Self.isModelCode($0.display) }
         let askedVariants = Self.askedVariants(q)
+        let numbered = Self.numberedModels(q)
+        let lines = Self.lineVariants(q)
         var keep = [Bool](repeating: true, count: pool.count)
         for i in pool.indices {
             for n in q.negatives where n.forms.contains(where: docs[i].has) { keep[i] = false }
-            for m in mandatory where !m.forms.contains(where: docs[i].has) { keep[i] = false }
+            for m in mandatory where !m.forms.contains(where: docs[i].has) && !Self.hasOrdinal(docs[i], m.display) { keep[i] = false }
             // "iphone 15" is not "iPhone 15 Pro Max": a different model of the same line.
             for m in mandatory where Self.isOtherVariant(docs[i], model: m, asked: askedVariants) { keep[i] = false }
+            for (l, n) in numbered where !Self.namesNumberedModel(docs[i], line: l, number: n) { keep[i] = false }
+            for (l, v) in lines where Self.isOtherLineVariant(docs[i], line: l, variant: v) { keep[i] = false }
         }
 
         // IDF per group over the pool, so rare (discriminative) terms count more.
@@ -92,7 +109,7 @@ public struct Ranker: Sendable {
             var matched: [String] = []
             var missingRequired = 0
             for (gi, g) in q.groups.enumerated() {
-                let inTitle = g.forms.contains(where: d.has)
+                let inTitle = g.forms.contains(where: d.has) || (g.isProductType && Lexicon.hasTypeEvidence(g.en, d))
                 let inCat = !inTitle && g.forms.contains(where: c.has)
                 if inTitle || inCat { matched.append(g.display) }
                 else if Self.isRequired(g) { missingRequired += 1 }
@@ -123,6 +140,10 @@ public struct Ranker: Sendable {
             if !accessoryQuery {
                 let lead = d.tokens.prefix(3)
                 if lead.contains(where: { Lexicon.accessoryWords.contains($0) }) && !(typeGroup?.forms.contains(where: { f in lead.contains(f) }) ?? false) {
+                    relevance *= 0.35
+                } else if typeGroup == nil, let forIdx = d.tokens.firstIndex(where: { $0 == "pentru" || $0 == "for" || $0.hasPrefix("compatib") }),
+                          d.tokens.prefix(forIdx).contains(where: Lexicon.fitsOnWords.contains) {
+                    // "pixel 8" → "OtterBox Defender Case for Google Pixel 8" is a case, not the phone.
                     relevance *= 0.35
                 } else if d.tokens.contains("pentru") || d.tokens.contains("for") || d.tokens.contains("compatible") || d.tokens.contains("compatibil") {
                     // "... for Sony WH-1000XM4" style titles are often parts/accessories.
@@ -226,13 +247,75 @@ public struct Ranker: Sendable {
         var mentioned = false
         for i in d.tokens.indices where isModel(d.tokens[i]) {
             mentioned = true
+            // Variant words on either side: "iPhone 15 Pro", "AirPods Pro 2".
             var run: Set<String> = []
             var j = i + 1
             while j < d.tokens.count, Lexicon.variantWords.contains(d.tokens[j]) { run.insert(d.tokens[j]); j += 1 }
+            var k = i - 1
+            while k >= 0, Lexicon.variantWords.contains(d.tokens[k]) { run.insert(d.tokens[k]); k -= 1 }
             if run == asked { return false }
-            if run.isEmpty && asked.isEmpty { return false }
         }
         return mentioned
+    }
+
+    /// A bare number names a model only right after its line: "pixel 8" is "Pixel 8", not the "8" GB of a
+    /// "Pixel 8a (8/128GB)". Pairs (line, number) from the query; brands and product words are not lines
+    /// ("monitor lg 27" means 27 inches).
+    static func numberedModels(_ q: SearchQuery) -> [(line: String, number: String)] {
+        let toks = TextMatch.tokens(TextMatch.fold(q.raw))
+        var out: [(String, String)] = []
+        for (i, t) in toks.enumerated() where t.count <= 2 && t.allSatisfy(\.isNumber) {
+            var j = i - 1
+            while j >= 0, Lexicon.variantWords.contains(toks[j]) { j -= 1 }
+            guard j >= 0 else { continue }
+            let line = toks[j]
+            // A company name before a number with a product type is a size ("monitor lg 27", "tv samsung 55");
+            // without one it is a model line ("pixel 8", "xiaomi 14").
+            guard line.count >= 3, line.allSatisfy(\.isLetter), !(Brands.all.contains(line) && q.productType != nil), !Lexicon.stopwords.contains(line),
+                  !Lexicon.entries.contains(where: { $0.isProductType && $0.allForms.contains(line) }) else { continue }
+            out.append((line, t))
+        }
+        return out
+    }
+
+    /// True only for "line [variant words] number": not "Pixel 8a", "Redmi 14C", nor "Buds Pro 2" for "airpods pro 2"
+    /// (a bare number and a variant word say too little; the line name must be there).
+    static func namesNumberedModel(_ d: TextMatch.Doc, line: String, number: String) -> Bool {
+        guard d.tokens.contains(line) else { return false }
+        let forms: Set<String> = [number, number + "st", number + "nd", number + "rd", number + "th"]
+        for i in d.tokens.indices where forms.contains(d.tokens[i]) {
+            var j = i - 1
+            while j >= 0, Lexicon.variantWords.contains(d.tokens[j]) { j -= 1 }
+            if j >= 0, d.tokens[j] == line { return true }
+        }
+        return false
+    }
+
+    /// "macbook air": a title naming "MacBook Pro" (and never "MacBook Air") is another product.
+    static func lineVariants(_ q: SearchQuery) -> [(line: String, variant: String)] {
+        let toks = TextMatch.tokens(TextMatch.fold(q.raw))
+        return toks.indices.dropLast().compactMap { i in
+            let l = toks[i], v = toks[i + 1]
+            guard Lexicon.lineVariantWords.contains(v), !Lexicon.lineVariantWords.contains(l), l.count >= 3,
+                  l.allSatisfy(\.isLetter), !Lexicon.stopwords.contains(l) else { return nil }
+            return (l, v)
+        }
+    }
+
+    static func isOtherLineVariant(_ d: TextMatch.Doc, line: String, variant: String) -> Bool {
+        var other = false
+        for i in d.tokens.indices.dropLast() where d.tokens[i] == line {
+            let next = d.tokens[i + 1]
+            if next == variant { return false }
+            if Lexicon.lineVariantWords.contains(next) { other = true }
+        }
+        return other
+    }
+
+    /// "AirPods Pro (2nd generation)" names model 2.
+    static func hasOrdinal(_ d: TextMatch.Doc, _ number: String) -> Bool {
+        guard number.allSatisfy(\.isNumber) else { return false }
+        return d.tokens.contains { ["st", "nd", "rd", "th"].map { number + $0 }.contains($0) }
     }
 
     static func allowedMissing(requiredCount n: Int) -> Int {

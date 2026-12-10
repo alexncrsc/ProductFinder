@@ -75,8 +75,10 @@ public enum TextMatch {
         }
         if parts.count == 1 {
             let p = parts[0], ps = partStems[0]
+            // A bare number matches a screen size: "monitor lg 27" → "27 inch" (folded to "27in").
+            let inches = p.allSatisfy(\.isNumber) ? p + "in" : nil
             for (i, t) in toks.enumerated() {
-                if t == p || stems[i] == ps || similarWord(t, p) { return true }
+                if t == p || stems[i] == ps || similarWord(t, p) || t == inches { return true }
                 // hyphenated product tokens: "over-ear" vs "ear", "usb-c"
                 if t.contains("-"), t.split(separator: "-").contains(where: { String($0) == p }) , p.count >= 3 { return true }
             }

@@ -21,9 +21,21 @@ public enum AppleQueryInterpreter {
     }
 
     /// Worth asking the model only for descriptive queries, not for "sony wh-1000xm5".
+    /// Only conversational descriptions ("quiet coffee machine for the office, not expensive") go to the model.
+    /// Keyword searches ("cafea boabe lavazza crema e aroma") are already understood exactly, and faster.
     public static func shouldInterpret(_ q: SearchQuery) -> Bool {
-        let words = TextMatch.tokens(TextMatch.fold(q.raw)).filter { !Lexicon.stopwords.contains($0) }
-        return words.count >= 5 || (q.productType == nil && words.count >= 3)
+        let all = TextMatch.tokens(TextMatch.fold(q.raw))
+        let words = all.filter { !Lexicon.stopwords.contains($0) }
+        let connectors = all.count - words.count
+        return (words.count >= 5 && connectors >= 2) || (q.productType == nil && words.count >= 3)
+    }
+
+    /// A specific product the user literally wrote ("cafea boabe", "coffee machine"), not one guessed from
+    /// scattered words ("coffee from beans") or a single generic word ("a machine that makes coffee").
+    static func literalProductType(_ q: SearchQuery) -> TermGroup? {
+        guard let t = q.productType else { return nil }
+        let text = " " + TextMatch.tokens(TextMatch.fold(q.raw)).joined(separator: " ") + " "
+        return t.forms.contains { TextMatch.tokens($0).count >= 2 && text.contains(" " + $0 + " ") } ? t : nil
     }
 
     static let instructions = """
@@ -99,20 +111,26 @@ public enum AppleQueryInterpreter {
 
         var q = base
         // The model named the product. The rule parser's leftover free words in a long sentence
-        // are mostly noise ("doesn", "fall", "out"): keep only recognized concepts and model numbers.
+        // are mostly noise ("doesn", "fall", "out"): keep only recognized concepts, brands and model numbers.
         // Short queries keep every word the user typed (they are deliberate: brands, names).
         let contentWords = TextMatch.tokens(TextMatch.fold(base.raw)).filter { !Lexicon.stopwords.contains($0) }
         if contentWords.count >= 4 { q.groups.removeAll { g in
             g.forms.count == 1 && g.forms[0].rangeOfCharacter(from: .decimalDigits) == nil
                 && !Lexicon.entries.contains(where: { $0.allForms.contains(g.forms[0]) })
+                && !g.forms.contains(where: Brands.all.contains)
         } }
+
         // Any product type the rules guessed becomes a plain attribute.
         for i in q.groups.indices where q.groups[i].isProductType {
             q.groups[i].isProductType = false
             q.groups[i].weight = 1.0
         }
 
-        if let (entry, rest) = lexiconConcept(in: product, productTypesOnly: true) {
+        if let literal = literalProductType(base) {
+            // A product the user wrote in so many words stays the product: the model only adds features.
+            q.groups.removeAll { $0.forms == literal.forms }
+            q.groups.insert(literal, at: 0)
+        } else if let (entry, rest) = lexiconConcept(in: product, productTypesOnly: true) {
             q.groups.removeAll { $0.forms == entry.allForms }
             q.groups.insert(TermGroup(display: entry.en[0], forms: entry.allForms, en: entry.en[0], ro: entry.ro[0],
                                       isProductType: true, weight: 3.0), at: 0)

@@ -256,3 +256,54 @@ enum NewShopTests {
         expect(final.products.count == 3 && !final.isPartial)
     }
 }
+
+/// Failures from the 160-search live run, reproduced offline.
+extension AccuracyTests {
+    static func liveRunFixes() {
+        let ranker = Ranker(maxResults: 20, useEmbeddings: false)
+        func titles(_ query: String, _ items: [String]) -> [String] {
+            ranker.rank(items.map { phone($0) }, for: QueryParser.parse(query)).ranked.map(\.product.title)
+        }
+        // "Pro" before the number: AirPods Pro 2.
+        let pods = titles("airpods pro 2", ["Apple AirPods Pro 2 (USB-C), MagSafe", "Apple AirPods Pro (2nd generation) with MagSafe Case",
+                                            "Apple AirPods Max, Midnight", "Apple AirPods 4 with ANC",
+                                            "Casti In-Ear CMF Buds Pro 2 by Nothing", "Formula de lapte Nestle NAN Supreme Pro 2, 800g"])
+        expect(Set(pods) == ["Apple AirPods Pro 2 (USB-C), MagSafe", "Apple AirPods Pro (2nd generation) with MagSafe Case"], "\(pods)")
+
+        // "8" in "(8/128GB)" is RAM, not the Pixel 8; a case "for Pixel 8" comes after the phone.
+        let pixel = titles("pixel 8", ["Google Pixel 8a 5G (8/128GB) Portelan", "Google Pixel 8 128GB Obsidian",
+                                       "OtterBox Defender Series Case for Google Pixel 8", "Google Pixel 8 Pro 256GB"])
+        expect(pixel.first == "Google Pixel 8 128GB Obsidian" && !pixel.contains { $0.contains("8a") || $0.contains("8 Pro") }, "\(pixel)")
+
+        // MacBook Air is not MacBook Pro.
+        let air = titles("macbook air m2", ["Apple MacBook Pro 13 2022, M2 8 Cores, 8 GB", "Apple MacBook Air 13 M2 8GB 256GB Midnight"])
+        expect(air == ["Apple MacBook Air 13 M2 8GB 256GB Midnight"], "\(air)")
+
+        // Refurbished shops don't write "telefon"; a case still isn't a phone.
+        let refurb = titles("telefon samsung reconditionat", ["Samsung Galaxy S22 (8GB/128GB) Phantom Black Refurbished Grade A",
+                                                              "Samsung Galaxy Z Flip 6 5G (12/512GB) Mint Reconditionat",
+                                                              "Husa Samsung Galaxy S22 reconditionat"])
+        expect(Set(refurb) == ["Samsung Galaxy S22 (8GB/128GB) Phantom Black Refurbished Grade A",
+                               "Samsung Galaxy Z Flip 6 5G (12/512GB) Mint Reconditionat"], "\(refurb)")
+
+        // "Placă grafică" is a graphics card; RTX 4060 Ti is another card.
+        let gpu = titles("placa video rtx 4060", ["Inno 3D GeForce RTX 4060 8GB GDDR6 Placa Grafica", "Placa video Gigabyte RTX 4060 Ti 8GB"])
+        expect(gpu == ["Inno 3D GeForce RTX 4060 8GB GDDR6 Placa Grafica"], "\(gpu)")
+
+        // Sizes are not models: "monitor lg 27" keeps LG's 27-inch models.
+        let lg = titles("monitor lg 27", ["Monitor LED LG 27MS500, 27 inch, Full HD", "Monitor LG UltraGear 27GR75Q 27 inch QHD"])
+        expect(lg.count == 2, "\(lg)")
+    }
+}
+
+extension AccuracyTests {
+    /// The same link twice (two pages of one shop list it) is shown once, with the most complete details.
+    static func sameLinkShownOnce() {
+        var bare = phone("Drip Coffee Bags 10 x 10 g Colombia", store: "kfea.ro", price: 45)
+        bare.price = nil
+        bare.imageURL = nil
+        let full = phone("Drip Coffee Bags 10 x 10 g Colombia", store: "kfea.ro", price: 45)
+        let r = Ranker(maxResults: 10, useEmbeddings: false).rank([bare, full], for: QueryParser.parse("coffee drip bags")).ranked
+        expect(r.count == 1 && r.first?.product.price == 45, "\(r.map { ($0.product.title, $0.product.price as Any) })")
+    }
+}

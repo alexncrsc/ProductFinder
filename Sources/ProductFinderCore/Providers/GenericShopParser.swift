@@ -39,7 +39,9 @@ public enum GenericShopParser {
         let scripts = (try? doc.select("script[type=application/ld+json]")) ?? Elements()
         var nodes: [[String: Any]] = []
         for s in scripts {
+            // Many shops (eMAG among them) put raw line breaks inside JSON strings, which strict JSON forbids.
             let raw = s.data().trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: #"[\u0000-\u001F]"#, with: " ", options: .regularExpression)
             guard let d = raw.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: d, options: [.fragmentsAllowed]) else { continue }
             collect(obj, into: &nodes)
         }

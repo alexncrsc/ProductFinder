@@ -98,3 +98,19 @@ struct AppleMergeTests {
         expect(q == base)
     }
 }
+
+extension AppleMergeTests {
+    /// "cafea boabe lavazza crema e aroma" was read as "coffee machine" without Lavazza.
+    func literalTypeAndBrandsSurvive() {
+        let base = QueryParser.parse("cafea boabe lavazza crema e aroma")
+        expect(!AppleQueryInterpreter.shouldInterpret(base), "a keyword search doesn't need the model")
+        let q = AppleQueryInterpreter.merge(base, modelOutput: "PRODUCT: coffee machine\nFEATURES: crema, aroma")
+        expect(q.productType?.en == "coffee beans", "kept the product the user wrote: \(q.productType?.en ?? "nil")")
+        expect(q.groups.contains { $0.forms.contains("lavazza") }, "a brand is never dropped as noise")
+
+        let chatty = QueryParser.parse("i need a quiet coffee machine for the office that is not too expensive")
+        expect(AppleQueryInterpreter.shouldInterpret(chatty), "a conversational description goes to the model")
+        let c = AppleQueryInterpreter.merge(chatty, modelOutput: "PRODUCT: espresso machine\nFEATURES: quiet, affordable")
+        expect(c.productType?.en == "coffee machine" && c.preferCheap, "\(c.productType?.en ?? "nil")")
+    }
+}

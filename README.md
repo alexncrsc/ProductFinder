@@ -5,7 +5,7 @@
 - 🌐 **Every shop:** eMAG, CEL.ro, Auchan, Carrefour, Dedeman, Noriel, ITGalaxy and Amazon, plus any online shop that a web search turns up (WooCommerce, Shopify, PrestaShop, Magento and custom stores are read automatically). Specialist shops are asked only about what they sell (Noriel about toys, Dedeman about tools and garden, ITGalaxy about electronics).
 - 🚫 **No ads:** sponsored, promoted and ad placements are detected and thrown away. Only organic web results are used.
 - ⭐ **Real reviews:** 4.8★ from 3,000 reviews beats 5.0★ from 2 reviews. Ratings are calibrated per store.
-- 🎯 **Matches your words:** "casti wireless noise cancelling sub 500 lei", "cafea boabe arabica" and "insulated travel mug 500ml" all work, including budgets ("under 300 eur", "sub 500 lei"), exclusions ("without subscription", "fara sac") and model numbers ("sony wh-1000xm5"). The exact model you name is the one you get: "iphone 15 case" never shows iPhone 15 Pro or Plus cases, "galaxy s24" never shows the S24 Ultra or FE.
+- 🎯 **Matches your words:** "casti wireless noise cancelling sub 500 lei", "cafea boabe arabica" and "insulated travel mug 500ml" all work, including budgets ("under 300 eur", "sub 500 lei"), exclusions ("without subscription", "fara sac") and model numbers ("sony wh-1000xm5"). The exact model you name is the one you get: "iphone 15 case" never shows iPhone 15 Pro or Plus cases, "galaxy s24" never shows the S24 Ultra or FE, "pixel 8" never shows the Pixel 8a, "macbook air" never shows a MacBook Pro, and "airpods pro 2" never shows some other brand's "Buds Pro 2".
 - 💶 **Real lei:** prices in euro, dollars or pounds are converted at the National Bank of Romania's rate of the day (shown as "≈ 2,240 lei").
 - 🔒 **Private and free:** no account, no API keys, no LLM download. Optional on-device Apple Intelligence (macOS 26) helps with long, chatty descriptions; nothing leaves your Mac except the shop searches themselves.
 - 🪶 **Light:** about 70 MB of RAM, runs fine on an 8 GB MacBook Air.
@@ -83,7 +83,7 @@ swift run pf --timing "galaxy s24"                             # seconds to the 
 ## Tests
 
 ```bash
-swift run pf-tests          # 1,143 offline checks: store parsers on saved real pages, the any-shop reader,
+swift run pf-tests          # 1,155 offline checks: store parsers on saved real pages, the any-shop reader,
                             # query understanding (RO + EN), brand typos, exact models, exchange rates,
                             # prices (instalments, savings, old prices), ranking, ad removal, timeouts,
                             # blocked stores, results shown while shops are still answering

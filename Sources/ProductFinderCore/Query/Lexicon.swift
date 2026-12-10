@@ -34,13 +34,14 @@ enum Lexicon {
         .init(en: ["mouse pad", "mousepad", "desk mat"], ro: ["mousepad", "mouse pad"], isProductType: true),
         .init(en: ["desk"], ro: ["birou"], isProductType: true),
         .init(en: ["office chair", "gaming chair", "chair"], ro: ["scaun"], isProductType: true),
-        .init(en: ["graphics card", "gpu", "video card"], ro: ["placa video"], isProductType: true),
+        .init(en: ["graphics card", "gpu", "video card"], ro: ["placa video", "placa grafica"], isProductType: true),
         .init(en: ["processor", "cpu"], ro: ["procesor"], isProductType: true),
         .init(en: ["motherboard"], ro: ["placa de baza"], isProductType: true),
         .init(en: ["power supply", "psu"], ro: ["sursa"], isProductType: true),
         .init(en: ["ram", "memory"], ro: ["memorie ram", "memorie"], isProductType: true),
         // Phones & tablets
         .init(en: ["phone", "smartphone"], ro: ["telefon", "smartphone"], isProductType: true),
+        .init(en: ["refurbished", "renewed", "reconditioned"], ro: ["reconditionat", "reconditionata", "reconditionate", "reconditionati"], isProductType: false),
         .init(en: ["tablet"], ro: ["tableta"], isProductType: true),
         .init(en: ["smartwatch", "smart watch"], ro: ["smartwatch", "ceas inteligent"], isProductType: true),
         .init(en: ["fitness tracker", "fitness band"], ro: ["bratara fitness", "bratara inteligenta"], isProductType: true),
@@ -465,7 +466,27 @@ enum Lexicon {
     static let knownForms: Set<String> = Set(entries.flatMap(\.allForms))
 
     /// Words that, right after a model number, name a different model: "iPhone 15 Pro", "Galaxy S24 FE".
-    static let variantWords: Set<String> = ["pro", "pro+", "max", "plus", "ultra", "mini", "lite", "fe", "xl", "neo"]
+    static let variantWords: Set<String> = ["pro", "pro+", "max", "plus", "ultra", "mini", "lite", "fe", "xl", "neo", "ti"]
+
+    /// Right after a product line, these name a different model of it: "MacBook Air" is not "MacBook Pro",
+    /// "AirPods Pro" is not "AirPods Max".
+    static let lineVariantWords: Set<String> = variantWords.union(["air"])
+
+    /// Titles that are plainly this kind of product without saying so: refurbished shops list
+    /// "Samsung Galaxy S22 (8GB/128GB) Grade A", with no word "phone" in it.
+    static let typeEvidence: [String: NSRegularExpression] = [
+        "phone": try! NSRegularExpression(pattern: #"\b(galaxy (s|a|m) ?\d|galaxy note ?\d|galaxy z (fold|flip)|iphone ?\d|pixel \d|redmi (note )?\d|poco [a-z]\d|oneplus \d|nothing phone|moto (g|e|edge))"#),
+        "graphics card": try! NSRegularExpression(pattern: #"\b(rtx|gtx|rx) ?\d{4}\b"#),
+    ]
+
+    /// Only for titles that aren't an accessory ("Husa Galaxy S22" is a case, not a phone).
+    static func hasTypeEvidence(_ type: String, _ d: TextMatch.Doc) -> Bool {
+        guard let rx = typeEvidence[type], !d.tokens.contains(where: accessoryWords.contains) else { return false }
+        return rx.firstMatch(in: d.folded, range: NSRange(location: 0, length: (d.folded as NSString).length)) != nil
+    }
+
+    /// Words that mark a title as an accessory for a device when it is "for" it: "Case for Google Pixel 8".
+    static let fitsOnWords: Set<String> = ["husa", "case", "cover", "folie", "protector", "skin", "sticker", "strap", "curea", "bumper"]
 
     /// Words that signal "price matters".
     static let cheapWords: Set<String> = ["cheap", "cheapest", "budget", "affordable", "ieftin", "ieftina", "ieftine", "ieftini", "accesibil"]

@@ -47,7 +47,7 @@ periuta electrica | periuta/toothbrush
 # Fashion & bags
 carhartt ghiozdan | carhartt ; ghiozdan/backpack/rucsac/rucksack
 carhart ghiozdan | carhartt ; ghiozdan/backpack/rucsac/rucksack
-rucsac laptop | rucsac/backpack/ghiozdan
+rucsac laptop | rucsac/backpack/ghiozdan/rucksack
 laptop backpack waterproof under 300 lei | rucsac/backpack/ghiozdan
 geanta de umar dama | geanta/bag/poseta
 north face jacket | north face ; geaca/jacket/jacheta
@@ -62,7 +62,7 @@ ochelari de soare polarizati | ochelari/sunglasses
 portofel piele barbati | portofel/wallet
 parfum femei | parfum/perfume/eau de/fragrance/apa de
 sampon anti matreata | sampon/shampoo
-crema de fata spf | crema/cream/fluid/lotiune
+crema de fata spf | crema/cream/fluid/lotiune/moisturizer/moisturiser/sunscreen
 # Coffee & food
 cafea boabe arabica | cafea/coffee ; boabe/beans/bean
 coffee beans | cafea/coffee ; boabe/beans/bean
@@ -135,16 +135,16 @@ fular lana | fular/scarf/esarfa
 iphone 15 case | iphone 15 ; !15 pro max ; !15 plus
 husa iphone 15 pro | iphone 15 pro ; !pro max
 iphone 15 pro max case | iphone 15 pro max
-galaxy s24 | s24 ; !ultra ; !s24 fe ; !s24 plus
+galaxy s24 | s24 ; !ultra ; !s24 fe
 samsung galaxy s24 ultra | s24 ultra
-husa galaxy s24 | s24 ; !ultra ; !s24 fe ; !s24 plus
-airpods pro 2 | airpods pro
+husa galaxy s24 | s24 ; !s24 ultra ; !s24 fe ; !galaxy s24 plus
+airpods pro 3 | airpods pro ; !pro 2
 ipad air | ipad air
 apple watch series 9 | apple watch ; 9 ; !ultra
 pixel 8 | pixel 8 ; !8 pro ; !8a
 redmi note 13 | note 13 ; !13 pro
 xiaomi 14 | xiaomi 14 ; !ultra ; !14t
-macbook air m2 | macbook air ; m2
+macbook air m5 | macbook air ; m5
 playstation 5 | playstation 5/ps5
 nintendo switch | switch
 
@@ -162,7 +162,7 @@ puzzle 1000 piese | puzzle
 joc de societate | joc/game/joc de societate/board game
 carucior copii | carucior/stroller/pram
 laptop asus | asus ; laptop/notebook
-placa video rtx 4060 | rtx 4060/rtx4060
+placa video rtx 5060 | rtx 5060/rtx5060 ; !5060 ti
 ssd 1tb nvme | ssd ; 1tb/1 tb
 monitor lg 27 | lg ; monitor
 cafea boabe lavazza | lavazza

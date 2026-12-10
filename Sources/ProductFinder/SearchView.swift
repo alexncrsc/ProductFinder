@@ -214,7 +214,7 @@ struct SearchView: View {
     }
 
     private func emptyState(_ r: SearchResult) -> some View {
-        let offline = r.sources.filter { $0.state != .disabled }.allSatisfy { !$0.state.isSuccess && $0.state != .loading }
+        let offline = r.sources.filter { !$0.state.isHidden }.allSatisfy { !$0.state.isSuccess && $0.state != .loading }
         return VStack(spacing: 12) {
             Spacer()
             ZStack {
@@ -286,7 +286,9 @@ struct SearchingView: View {
             Spacer()
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Searching \(sources.map { $0 == WebShopsProvider.sourceName ? "shops on the web" : $0 }.joined(separator: ", "))…")
+                Text(sources.count > 4
+                     ? "Searching \(sources.filter { $0 != WebShopsProvider.sourceName }.count) shops and the web…"
+                     : "Searching \(sources.map { $0 == WebShopsProvider.sourceName ? "shops on the web" : $0 }.joined(separator: ", "))…")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -308,8 +310,14 @@ struct StatusBar: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            ForEach(result.sources.filter { $0.state != .disabled }) { s in
-                chip(s)
+            let shown = result.sources.filter { !$0.state.isHidden }
+            if shown.count > 4 {
+                // Many sources: the ones that answered fit in one chip; problems and stragglers keep their own.
+                let fine = shown.filter { $0.state.isSuccess }
+                if !fine.isEmpty { summaryChip(fine) }
+                ForEach(shown.filter { !$0.state.isSuccess }) { s in chip(s) }
+            } else {
+                ForEach(shown) { s in chip(s) }
             }
             Spacer(minLength: 2)
             if result.sponsoredRemoved > 0 {
@@ -321,7 +329,7 @@ struct StatusBar: View {
                 .foregroundStyle(.secondary)
                 .help("\(result.sponsoredRemoved) ads and sponsored listings were removed")
             }
-            if !isSearching, result.sources.contains(where: { !$0.state.isSuccess && $0.state != .disabled && $0.state != .loading }) {
+            if !isSearching, result.sources.contains(where: { !$0.state.isSuccess && !$0.state.isHidden && $0.state != .loading }) {
                 Button(action: retry) { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless)
                     .font(.caption)
@@ -330,6 +338,24 @@ struct StatusBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
+    }
+
+    private func summaryChip(_ fine: [SourceStatus]) -> some View {
+        let products = fine.reduce(0) { n, s in if case .ok(let c) = s.state { return n + c } else { return n } }
+        let lines = fine.map { s -> String in
+            let name = s.name == WebShopsProvider.sourceName ? "Web shops" : s.name
+            if case .ok(let c) = s.state { return "\(name): \(c) products" }
+            return "\(name): nothing found"
+        }
+        return HStack(spacing: 3) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good)
+            Text("\(fine.count) sources")
+        }
+        .font(.caption2.weight(.medium))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Color.primary.opacity(0.06)))
+        .help("\(products) products checked\n" + lines.joined(separator: "\n"))
     }
 
     private func chip(_ s: SourceStatus) -> some View {
@@ -342,6 +368,7 @@ struct StatusBar: View {
             case .blocked: return ("exclamationmark.triangle.fill", .orange, "Temporarily limiting requests; results come from the other sources")
             case .failed(let m): return ("xmark.circle.fill", .red, m)
             case .disabled: return ("minus.circle", .secondary, "Turned off")
+            case .skipped: return ("minus.circle", .secondary, "Doesn't sell this kind of product")
             case .loading: return (nil, .secondary, "Still searching…")
             }
         }()

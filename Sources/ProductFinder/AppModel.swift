@@ -43,6 +43,7 @@ final class AppModel {
         useAppleModel = d.object(forKey: "useAppleModel") as? Bool ?? true
         maxResults = d.object(forKey: "maxResults") as? Int ?? 10
         enableLaunchAtLoginOnFirstRun()
+        Task.detached(priority: .utility) { await ExchangeRates.shared.refresh() }
     }
 
     /// First run of the installed app: start automatically with the Mac (can be turned off in Settings).

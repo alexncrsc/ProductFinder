@@ -16,6 +16,8 @@ public enum TextMatch {
             with: "$1$2", options: .regularExpression)
         t = t.replacingOccurrences(of: #"(\d)(litri|litre|liters|litres)\b"#, with: "$1l", options: .regularExpression)
         t = t.replacingOccurrences(of: #"(\d)(inchi|inch)\b"#, with: "$1in", options: .regularExpression)
+        // "Galaxy S24+" / "S24 +" → "s24 plus", so the Plus model is told apart from the S24.
+        t = t.replacingOccurrences(of: #"(\d)\s*\+(?=\s|$|[,;)/|])"#, with: "$1 plus", options: .regularExpression)
         // Separators to spaces (keep '-' inside words like "usb-c", "over-ear", '.' inside numbers).
         t = t.replacingOccurrences(of: #"[^\p{L}\p{N}\-\.\+#]+"#, with: " ", options: .regularExpression)
         t = t.replacingOccurrences(of: #"(?<!\d)\.|\.(?!\d)"#, with: " ", options: .regularExpression)
@@ -117,6 +119,18 @@ public enum TextMatch {
             TextMatch.contains(term: term, inTokens: tokens, stems: stems)
         }
         public func hasAny(_ terms: [String]) -> Bool { terms.contains(where: has) }
+    }
+
+    /// Numbers, sizes and model codes in a title: "128gb", "s24", "15", "1.5l".
+    static func specTokens(_ d: Doc) -> Set<String> {
+        Set(d.tokens.filter { $0.rangeOfCharacter(from: .decimalDigits) != nil }.map { $0.replacingOccurrences(of: "-", with: "") })
+    }
+
+    /// False when each title has a number the other lacks: "iPhone 15 128GB" vs "iPhone 15 256GB", "S24" vs "S23".
+    /// A title that only leaves details out ("128GB" vs "8GB RAM 128GB") is still compatible.
+    public static func compatibleSpecs(_ a: Doc, _ b: Doc) -> Bool {
+        let sa = specTokens(a), sb = specTokens(b)
+        return sa.isSubset(of: sb) || sb.isSubset(of: sa)
     }
 
     /// Token-set Jaccard similarity, used for de-duplication across stores.

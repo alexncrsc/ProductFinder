@@ -126,6 +126,12 @@ struct ProductCard: View {
                     Text(price)
                         .font(.system(size: 19, weight: .bold, design: .rounded))
                         .foregroundStyle(Theme.brand)
+                    if let lei = p.approxLeiLabel {
+                        Text(lei)
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .help("At today's National Bank of Romania rate")
+                    }
                 } else {
                     Text("See price on site").font(.callout).foregroundStyle(.secondary)
                 }

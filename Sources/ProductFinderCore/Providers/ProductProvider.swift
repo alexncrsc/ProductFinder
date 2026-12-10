@@ -6,6 +6,18 @@ public protocol ProductProvider: Sendable {
     /// "RO" or "INTL"
     var region: String { get }
     func search(_ query: SearchQuery) async throws -> [Product]
+    /// False when the shop doesn't sell this kind of product (a toy shop asked about laptops): it is not asked.
+    func isRelevant(_ query: SearchQuery) -> Bool
+    /// Like `search`, also handing over what was found so far while a slow source is still working.
+    func search(_ query: SearchQuery, progress: @escaping @Sendable ([Product]) async -> Void) async throws -> [Product]
+}
+
+extension ProductProvider {
+    public func isRelevant(_ query: SearchQuery) -> Bool { true }
+
+    public func search(_ query: SearchQuery, progress: @escaping @Sendable ([Product]) async -> Void) async throws -> [Product] {
+        try await search(query)
+    }
 }
 
 /// Parsing helpers shared by providers.

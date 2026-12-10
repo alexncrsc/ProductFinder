@@ -6,33 +6,10 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section {
-                ForEach(SearchEngine.allSourceNames, id: \.self) { name in
-                    Toggle(isOn: Binding(
-                        get: { model.enabledSources.contains(name) },
-                        set: { on in
-                            if on { model.enabledSources.insert(name) }
-                            else if model.enabledSources.count > 1 { model.enabledSources.remove(name) }
-                        })) {
-                        HStack(spacing: 10) {
-                            Image(systemName: icon(name))
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.brand)
-                                .frame(width: 20)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(name == WebShopsProvider.sourceName ? "Shops on the web" : name)
-                                Text(subtitle(name)).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .toggleStyle(.switch)
-                    .tint(Theme.blue)
-                }
-            } header: {
-                Text("Where to search")
-            } footer: {
-                Text("At least one source stays on.").font(.caption).foregroundStyle(.tertiary)
-            }
+            sourceSection("Shops in Romania", names: SearchEngine.allSourceNames.filter { region($0) == "RO" })
+            sourceSection("International", names: SearchEngine.allSourceNames.filter { region($0) == "INTL" })
+            sourceSection("The rest of the web", names: [WebShopsProvider.sourceName],
+                          footer: "At least one source stays on. Specialist shops are asked only about what they sell.")
 
             Section("Understanding long descriptions") {
                 Toggle(isOn: $model.useAppleModel) {
@@ -86,11 +63,50 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
     }
 
+    private func sourceSection(_ title: String, names: [String], footer: String? = nil) -> some View {
+        Section {
+            ForEach(names, id: \.self) { name in
+                Toggle(isOn: Binding(
+                    get: { model.enabledSources.contains(name) },
+                    set: { on in
+                        if on { model.enabledSources.insert(name) }
+                        else if model.enabledSources.count > 1 { model.enabledSources.remove(name) }
+                    })) {
+                    HStack(spacing: 10) {
+                        Image(systemName: icon(name))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.brand)
+                            .frame(width: 20)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(name == WebShopsProvider.sourceName ? "Shops on the web" : name)
+                            Text(subtitle(name)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .toggleStyle(.switch)
+                .tint(Theme.blue)
+            }
+        } header: {
+            Text(title)
+        } footer: {
+            if let footer { Text(footer).font(.caption).foregroundStyle(.tertiary) }
+        }
+    }
+
+    private func region(_ name: String) -> String {
+        if name == WebShopsProvider.sourceName { return "WEB" }
+        if name == "Amazon" { return "INTL" }
+        return SiteSearchProvider.sites.first { $0.name == name }?.region ?? "RO"
+    }
+
     private func icon(_ name: String) -> String {
         switch name {
         case WebShopsProvider.sourceName: return "globe"
         case "Amazon": return "shippingbox"
-        case "Auchan": return "cart"
+        case "Auchan", "Carrefour": return "cart"
+        case "Dedeman": return "hammer"
+        case "Noriel": return "teddybear"
+        case "ITGalaxy": return "desktopcomputer"
         default: return "storefront"
         }
     }
@@ -102,7 +118,7 @@ struct SettingsView: View {
         case "CEL.ro": return "Romania · electronics and home"
         case "Auchan": return "Romania · hypermarket, home and food"
         case "Amazon": return "Amazon.de (ships to Romania), .com as fallback"
-        default: return ""
+        default: return SiteSearchProvider.sites.first { $0.name == name }?.about ?? ""
         }
     }
 }

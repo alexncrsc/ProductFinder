@@ -44,10 +44,13 @@ public struct Ranker: Sendable {
 
         // Negatives, and exact model codes the user named ("wh-1000xm5", "iphone 15") are mandatory.
         let mandatory = q.groups.filter { Self.isModelCode($0.display) }
+        let askedVariants = Self.askedVariants(q)
         var keep = [Bool](repeating: true, count: pool.count)
         for i in pool.indices {
             for n in q.negatives where n.forms.contains(where: docs[i].has) { keep[i] = false }
             for m in mandatory where !m.forms.contains(where: docs[i].has) { keep[i] = false }
+            // "iphone 15" is not "iPhone 15 Pro Max": a different model of the same line.
+            for m in mandatory where Self.isOtherVariant(docs[i], model: m, asked: askedVariants) { keep[i] = false }
         }
 
         // IDF per group over the pool, so rare (discriminative) terms count more.
@@ -183,7 +186,7 @@ public struct Ranker: Sendable {
         var perStore: [String: Int] = [:]
         for c in candidates {
             let d = TextMatch.Doc(c.product.title)
-            if let j = finalDocs.firstIndex(where: { TextMatch.jaccard($0, d) >= 0.8 }) {
+            if let j = finalDocs.firstIndex(where: { TextMatch.jaccard($0, d) >= 0.8 && TextMatch.compatibleSpecs($0, d) }) {
                 if final[j].product.store != c.product.store, !final[j].alsoAt.contains(c.product.store) {
                     final[j].alsoAt.append(c.product.store)
                 }
@@ -202,6 +205,34 @@ public struct Ranker: Sendable {
     /// A word the lexicon doesn't know: a brand, model or rare product name the user typed on purpose.
     static func isRequired(_ g: TermGroup) -> Bool {
         !g.isProductType && !Lexicon.softTerms.contains(g.en) && !g.forms.contains(where: Lexicon.knownForms.contains)
+    }
+
+    /// Variant words the user typed ("iphone 15 pro max" → pro, max).
+    static func askedVariants(_ q: SearchQuery) -> Set<String> {
+        Set(q.groups.flatMap { $0.forms.flatMap { TextMatch.tokens($0) } }).intersection(Lexicon.variantWords)
+    }
+
+    /// True when every mention of the model in the title is followed by variant words other than the ones asked:
+    /// asked "iphone 15" → "iPhone 15 Pro" is another phone; "Husa iPhone 15 / 15 Pro" still fits an iPhone 15.
+    static func isOtherVariant(_ d: TextMatch.Doc, model: TermGroup, asked: Set<String>) -> Bool {
+        let forms = model.forms.map { $0.replacingOccurrences(of: "-", with: "") }.filter { !$0.isEmpty }
+        func isModel(_ t: String) -> Bool {
+            let n = t.replacingOccurrences(of: "-", with: "")
+            return forms.contains { f in
+                n == f || (n.hasPrefix(f) && n.count - f.count <= 2 && f.last?.isLetter == true
+                           && n.dropFirst(f.count).allSatisfy(\.isLetter))
+            }
+        }
+        var mentioned = false
+        for i in d.tokens.indices where isModel(d.tokens[i]) {
+            mentioned = true
+            var run: Set<String> = []
+            var j = i + 1
+            while j < d.tokens.count, Lexicon.variantWords.contains(d.tokens[j]) { run.insert(d.tokens[j]); j += 1 }
+            if run == asked { return false }
+            if run.isEmpty && asked.isEmpty { return false }
+        }
+        return mentioned
     }
 
     static func allowedMissing(requiredCount n: Int) -> Int {

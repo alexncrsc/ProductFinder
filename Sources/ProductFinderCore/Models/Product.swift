@@ -54,6 +54,26 @@ public struct Product: Identifiable, Hashable, Sendable {
         case let c?: return "\(n) \(c)"
         }
     }
+
+    /// Price in lei, at today's BNR rate.
+    public var priceRON: Double? { price.flatMap { Currency.toRON($0, currency) } }
+
+    /// "≈ 2,240 lei" for prices in another currency; nil for prices already in lei.
+    public var approxLeiLabel: String? {
+        guard let c = currency?.uppercased(), c != "RON", c != "LEI", let ron = priceRON else { return nil }
+        return "≈ " + Self.lei(ron)
+    }
+
+    /// "1,149 lei" (no decimals above 100 lei).
+    public static func lei(_ ron: Double) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.groupingSeparator = ","
+        f.decimalSeparator = "."
+        f.maximumFractionDigits = ron >= 100 ? 0 : 2
+        f.minimumFractionDigits = 0
+        return (f.string(from: NSNumber(value: ron)) ?? String(Int(ron))) + " lei"
+    }
 }
 
 /// A product after ranking, with the reasons it was picked.
@@ -77,8 +97,13 @@ public enum SourceState: Sendable, Equatable {
     case blocked
     case failed(String)
     case disabled
+    /// Not asked: a specialist shop that doesn't sell this kind of product.
+    case skipped
     /// Still running (only seen in partial results).
     case loading
+
+    /// Off or not asked: not shown in the status bar.
+    public var isHidden: Bool { self == .disabled || self == .skipped }
 
     public var isSuccess: Bool {
         switch self {

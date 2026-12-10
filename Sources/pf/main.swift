@@ -27,6 +27,8 @@ var showAll = false
 var rawMode = false
 var checkMode = false
 var expectNone = false
+var forbidden = ""
+var timingMode = false
 var sources = Set(SearchEngine.allSourceNames)
 var queryWords: [String] = []
 while !args.isEmpty {
@@ -38,26 +40,30 @@ while !args.isEmpty {
     case "--check": checkMode = true
     case "--expect-none": expectNone = true
     case "--require": if !args.isEmpty { required = args.removeFirst() }
+    case "--forbid": if !args.isEmpty { forbidden = args.removeFirst() }
+    case "--timing": timingMode = true
     case "--only": if !args.isEmpty { sources = Set(args.removeFirst().split(separator: ",").map(String.init)) }
     default: queryWords.append(a)
     }
 }
 let raw = queryWords.joined(separator: " ")
 guard !raw.isEmpty else {
-    print("usage: pf [--no-apple] [--only Web,eMAG,CEL.ro,Auchan,Amazon] [--all] [--raw] \"product description\"")
+    print("usage: pf [--no-apple] [--only \(SearchEngine.allSourceNames.joined(separator: ","))] [--all] [--raw] \"product description\"")
     exit(2)
 }
 
+await ExchangeRates.shared.refresh()
 let parsed = QueryParser.parse(raw)
 print("Query      : \(raw)")
 print("Type       : \(parsed.productType?.display ?? "-")   terms: \(parsed.groups.map(\.display).joined(separator: " | "))")
 if !parsed.negatives.isEmpty { print("Exclude    : \(parsed.negatives.map(\.display).joined(separator: ", "))") }
 if let b = parsed.budgetLabel { print("Budget     : \(b)  (RON \(parsed.minPriceRON.map { String(Int($0)) } ?? "-")…\(parsed.maxPriceRON.map { String(Int($0)) } ?? "-"))") }
 print("Apple model: \(AppleQueryInterpreter.availabilityDescription)")
+print("Rates      : EUR \(ExchangeRates.shared.rate("EUR") ?? 0) lei (BNR \(ExchangeRates.shared.publishedDate ?? "built-in"))")
 
 if rawMode {
-    let providers: [any ProductProvider] = [WebShopsProvider(), EmagProvider(), CelProvider(), AuchanProvider(), AmazonProvider()]
-    for p in providers where sources.contains(p.name) {
+    for p in SearchEngine.defaultProviders where sources.contains(p.name) {
+        if !p.isRelevant(parsed) { print("== \(p.name): not asked (doesn't sell this)"); continue }
         do {
             let items = try await p.search(parsed)
             print("== \(p.name): \(items.count)")
@@ -67,12 +73,29 @@ if rawMode {
     exit(0)
 }
 
+/// Time until the first results were shown (partial results while slower shops still search).
+final class FirstResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var t: Double?
+    let start = Date()
+    func mark() { lock.lock(); if t == nil { t = Date().timeIntervalSince(start) }; lock.unlock() }
+    var seconds: Double? { lock.lock(); defer { lock.unlock() }; return t }
+}
+
 let engine = SearchEngine()
 let t0 = Date()
-if checkMode {
+if checkMode || timingMode {
     // Usage test: run a real search and verify the app's promises on every result.
-    let r = await engine.search(raw, options: .init(enabledSources: sources, useAppleModel: useApple, maxResults: 10))
+    let first = FirstResult()
+    let r = await engine.search(raw, options: .init(enabledSources: sources, useAppleModel: useApple, maxResults: 10)) { partial in
+        if !partial.products.isEmpty { first.mark() }
+    }
     let secs = Date().timeIntervalSince(t0)
+    let firstSecs = first.seconds ?? (r.products.isEmpty ? secs : secs)
+    if timingMode && !checkMode {
+        print(String(format: "first %.1fs  final %.1fs  %d results  %@", firstSecs, secs, r.products.count, raw))
+        exit(0)
+    }
     var problems: [String] = []
     let okSources = r.sources.filter { $0.state.isSuccess }.count
     if okSources < min(2, sources.count) { problems.append("only \(okSources) source(s) answered: " + r.sources.map { "\($0.name)=\($0.state)" }.joined(separator: ",")) }
@@ -95,14 +118,21 @@ if checkMode {
         }
         if let t = r.query.productType, !x.matchedTerms.contains(t.display) { problems.append("type '\(t.display)' not matched: \(p.title.prefix(50))") }
         let titleDoc = TextMatch.Doc(p.title + " " + (p.category ?? ""))
-        for part in required.split(separator: ";") {
+        // "a/b ; c ; !d": every result has a or b, and c, and never d.
+        let parts = required.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+        for part in parts where !part.hasPrefix("!") {
             let alts = part.split(separator: "/").map { TextMatch.fold($0.trimmingCharacters(in: .whitespaces)) }.filter { !$0.isEmpty }
             if !alts.isEmpty && !alts.contains(where: titleDoc.has) { problems.append("missing '\(alts.joined(separator: "/"))': \(p.title.prefix(60))") }
+        }
+        let banned = parts.filter { $0.hasPrefix("!") }.map { String($0.dropFirst()) }
+            + forbidden.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+        for word in banned.map(TextMatch.fold) where !word.isEmpty && TextMatch.Doc(p.title).has(word) {
+            problems.append("has '\(word)': \(p.title.prefix(60))")
         }
         for n in r.query.negatives where TextMatch.Doc(p.title).has(n.forms[0]) { problems.append("excluded word '\(n.display)' present: \(p.title.prefix(40))") }
     }
     let stores = Set(r.products.map { $0.product.store })
-    let line = String(format: "%5.1fs %2d results %d stores", secs, r.products.count, stores.count)
+    let line = String(format: "%5.1fs (first %4.1fs) %2d results %d stores", secs, firstSecs, r.products.count, stores.count)
     if problems.isEmpty { print("✓ \(line)  \(raw)") }
     else { print("✗ \(line)  \(raw)"); for p in problems.prefix(6) { print("     - \(p)") } }
     exit(problems.isEmpty ? 0 : 1)
@@ -121,9 +151,10 @@ for s in result.sources {
     case .blocked: st = "⚠ blocked"
     case .failed(let m): st = "✗ \(m)"
     case .disabled: st = "– off"
+    case .skipped: st = "– not asked"
     case .loading: st = "… loading"
     }
-    print("  \(s.name.padding(toLength: 8, withPad: " ", startingAt: 0)) \(st)  (\(s.millis) ms)")
+    print("  \(s.name.padding(toLength: 9, withPad: " ", startingAt: 0)) \(st)  (\(s.millis) ms)")
 }
 print("")
 if result.products.isEmpty { print("No good matches.") }

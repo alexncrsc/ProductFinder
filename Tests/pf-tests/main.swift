@@ -88,6 +88,17 @@ run("every word of a short search must match", MatchRegressionTests.everyWordMus
 run("misspelled brands are corrected, real words are not", MatchRegressionTests.brandTypos)
 run("lexicon has no duplicate forms; RO and EN agree", MatchRegressionTests.lexiconIsConsistent)
 
+print("Accuracy (1.1)")
+run("lei at today's BNR rate, saved for offline use", AccuracyTests.exchangeRates)
+run("iPhone 15 is not iPhone 15 Pro; Galaxy S24 is not S24 Ultra", AccuracyTests.modelVariants)
+run("128 GB and 256 GB are different products", AccuracyTests.differentSpecsNotMerged)
+run("a category page is not a product", AccuracyTests.categoryPageIsNotAProduct)
+run("instalments, savings and Tailwind 'font-bold' don't fool the price", AccuracyTests.gridPricesReadRight)
+run("Carrefour, ITGalaxy, Noriel and Dedeman pages are read", NewShopTests.readsEachShop)
+run("specialist shops are asked only about what they sell", NewShopTests.specialistShopsAskedOnlyAboutWhatTheySell)
+await runAsync("a shop that doesn't sell it is not asked and not shown", NewShopTests.skippedShopsAreHiddenAndNotAsked)
+await runAsync("web shops appear one by one while the round runs", NewShopTests.webRoundStreams)
+
 print("Search engine resilience")
 await runAsync("fast stores are shown before the web round ends", PartialTests.fastStoresShowFirst)
 await runAsync("one store failing / hanging does not break the search", EngineTests.failingAndSlowStores)

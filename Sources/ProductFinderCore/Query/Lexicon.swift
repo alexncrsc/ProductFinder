@@ -464,6 +464,9 @@ enum Lexicon {
     /// Every form of every entry, for "is this a word the app knows?".
     static let knownForms: Set<String> = Set(entries.flatMap(\.allForms))
 
+    /// Words that, right after a model number, name a different model: "iPhone 15 Pro", "Galaxy S24 FE".
+    static let variantWords: Set<String> = ["pro", "pro+", "max", "plus", "ultra", "mini", "lite", "fe", "xl", "neo"]
+
     /// Words that signal "price matters".
     static let cheapWords: Set<String> = ["cheap", "cheapest", "budget", "affordable", "ieftin", "ieftina", "ieftine", "ieftini", "accesibil"]
 

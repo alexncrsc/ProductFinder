@@ -12,10 +12,10 @@ public struct WebShopsProvider: ProductProvider {
     let pageClient: HTTPClient
     /// Shops visited per search.
     let maxShops: Int
-    /// Hard budget for the whole web round; whatever arrived by then is used.
+    /// Hard budget for the whole web round (search engines + shops); whatever arrived by then is used.
     let budget: Duration
 
-    public init(client: HTTPClient = .shared, pageClient: HTTPClient = HTTPClient(timeout: 6), maxShops: Int = 14, budget: Duration = .seconds(10)) {
+    public init(client: HTTPClient = .shared, pageClient: HTTPClient = HTTPClient(timeout: 5), maxShops: Int = 14, budget: Duration = .milliseconds(7500)) {
         self.client = client
         self.pageClient = pageClient
         self.maxShops = maxShops
@@ -33,53 +33,115 @@ public struct WebShopsProvider: ProductProvider {
         "nytimes.com", "forbes.com", "digi24.ro", "hotnews.ro", "adevarul.ro", "libertatea.ro", "stirileprotv.ro",
         "mobilissimo.ro", "playtech.ro", "go4it.ro", "ebay.com", "ebay.de", "etsy.com", "aliexpress.com", "temu.com",
         "pcgarage.ro", "flanco.ro", "altex.ro", "mediagalaxy.ro", "decathlon.ro", "notino.ro", "vexio.ro",
+        "carrefour.ro", "dedeman.ro", "noriel.ro", "itgalaxy.ro",
     ]
     static let skipPathWords = ["/blog", "/forum", "/news", "/stiri", "/articol", "/article", "/review", "/wiki", "/video", "/tag/", "/author/"]
 
     public func search(_ query: SearchQuery) async throws -> [Product] {
-        let links = try await searchWeb(query)
-        guard !links.isEmpty else { return [] }
-        let terms = query.groups.flatMap { $0.forms }
-        let q = query.storeQueryRO
-        let pageClient = self.pageClient
-        // Visit the shops in parallel; stop waiting at the budget and use what arrived.
-        let budget = self.budget
-        let shops = Array(links.prefix(maxShops))
-        return await withTaskGroup(of: [Product]?.self) { group in
-            for url in shops {
-                group.addTask { await Self.readShop(url, query: q, terms: terms, client: pageClient) }
-            }
-            group.addTask { try? await Task.sleep(for: budget); return nil }   // the deadline
-            var all: [Product] = []
-            var done = 0
-            for await items in group {
-                guard let items else { break }        // budget reached
-                all += items
-                done += 1
-                if done == shops.count { break }
-            }
-            group.cancelAll()
-            return all
-        }
+        try await search(query, progress: { _ in })
     }
 
-    // MARK: Web search (organic results only)
+    private enum Event: Sendable {
+        case links(engine: Int, [URL]?)
+        case shop([Product])
+        case deadline
+    }
 
-    func searchWeb(_ query: SearchQuery) async throws -> [URL] {
+    /// Recent search-engine answers, so refining or repeating a search skips straight to the shops.
+    private static let linkCache = LinkCache()
+
+    /// Asks DuckDuckGo and Bing at once and starts visiting shops as soon as the first one answers; `progress`
+    /// receives everything read so far after each shop. Whatever arrived by the deadline is returned.
+    public func search(_ query: SearchQuery, progress: @escaping @Sendable ([Product]) async -> Void) async throws -> [Product] {
         let ro = query.storeQueryRO.isEmpty ? query.raw : query.storeQueryRO
         let en = query.storeQueryEN.isEmpty ? query.raw : query.storeQueryEN
-        // Romanian shops + international ones, from two engines at once; either can fail.
-        async let a = try? duckDuckGo(ro + " pret")
-        async let b = try? bing(en == ro ? ro + " buy" : en + " buy online")
-        let (ddg, bg) = await (a, b)
+        let terms = query.groups.flatMap { $0.forms }
+        let q = query.storeQueryRO
+        let pageClient = self.pageClient, budget = self.budget, maxShops = self.maxShops
+        let cacheKey = ro + "|" + en
+        let cached = await Self.linkCache.get(cacheKey)
+
+        let outcome: (products: [Product], enginesWorked: Bool, links: [[URL]]) = await withTaskGroup(of: Event.self) { group in
+            group.addTask { try? await Task.sleep(for: budget); return .deadline }
+            var engineCount: Int
+            if let cached {
+                engineCount = 1
+                group.addTask { .links(engine: 0, cached) }
+            } else {
+                engineCount = 2
+                // Romanian shops + international ones; either engine can fail.
+                group.addTask { .links(engine: 0, try? await self.duckDuckGo(ro + " pret")) }
+                group.addTask { .links(engine: 1, try? await self.bing(en == ro ? ro + " buy" : en + " buy online")) }
+            }
+            var enginesDone = 0, enginesWorked = 0, started = 0, read = 0
+            var braveTried = cached != nil
+            var visited = Set<String>()
+            var leftovers: [URL] = []
+            var answers: [[URL]] = []
+            var all: [Product] = []
+            loop: for await event in group {
+                switch event {
+                case .deadline:
+                    break loop
+                case .links(_, let urls):
+                    enginesDone += 1
+                    if let urls {
+                        enginesWorked += 1
+                        answers.append(urls)
+                        // The first engine to answer fills half the visits; the rest go to the other one.
+                        let quota = enginesDone < engineCount ? max(1, maxShops / 2) : maxShops - started
+                        var taken = 0
+                        for u in Self.pickShops(urls) {
+                            let base = GenericShopParser.baseHost(u)
+                            guard !visited.contains(base) else { continue }
+                            if taken < quota && started < maxShops {
+                                visited.insert(base); taken += 1; started += 1
+                                group.addTask { .shop(await Self.readShop(u, query: q, terms: terms, client: pageClient)) }
+                            } else {
+                                leftovers.append(u)
+                            }
+                        }
+                    }
+                    if enginesDone == engineCount {
+                        // One engine failed or gave few shops: use the other's remaining links.
+                        for u in leftovers where started < maxShops {
+                            let base = GenericShopParser.baseHost(u)
+                            guard !visited.contains(base) else { continue }
+                            visited.insert(base); started += 1
+                            group.addTask { .shop(await Self.readShop(u, query: q, terms: terms, client: pageClient)) }
+                        }
+                        leftovers = []
+                        if started == 0 && !braveTried {
+                            braveTried = true
+                            engineCount += 1
+                            group.addTask { .links(engine: 2, try? await self.brave(ro + " pret")) }
+                        }
+                    }
+                case .shop(let items):
+                    read += 1
+                    if !items.isEmpty {
+                        all += items
+                        await progress(all)
+                    }
+                }
+                if enginesDone == engineCount && read == started { break loop }
+            }
+            group.cancelAll()
+            return (all, enginesWorked > 0, answers)
+        }
+        if cached == nil, outcome.enginesWorked {
+            await Self.linkCache.set(cacheKey, Self.interleave(outcome.links))
+        }
+        if !outcome.enginesWorked && cached == nil { throw FetchError.blocked("search engines") }
+        return outcome.products
+    }
+
+    static func interleave(_ lists: [[URL]]) -> [URL] {
         var merged: [URL] = []
-        let lists = [ddg ?? [], bg ?? []]
-        for i in 0..<max(lists[0].count, lists[1].count) {
+        for i in 0..<(lists.map(\.count).max() ?? 0) {
             for l in lists where i < l.count { merged.append(l[i]) }
         }
-        if merged.isEmpty, let brave = try? await brave(ro + " pret") { merged = brave }
-        if ddg == nil && bg == nil && merged.isEmpty { throw FetchError.blocked("search engines") }
-        return Self.pickShops(merged)
+        return merged
     }
 
     /// One URL per shop, skipping non-shops; deeper URLs (category / search / product) beat home pages.
@@ -221,5 +283,18 @@ public struct WebShopsProvider: ProductProvider {
         if lower.contains("route=common") || lower.contains("catalog/view/theme") { return URL(string: root.absoluteString + "index.php?route=product/search&search=\(q)") }
         if lower.contains("mage/") || lower.contains("magento") { return URL(string: root.absoluteString + "catalogsearch/result/?q=\(q)") }
         return nil
+    }
+}
+
+/// Search-engine answers for 10 minutes.
+actor LinkCache {
+    private var entries: [String: (date: Date, urls: [URL])] = [:]
+    func get(_ key: String) -> [URL]? {
+        guard let e = entries[key], Date().timeIntervalSince(e.date) < 600, !e.urls.isEmpty else { return nil }
+        return e.urls
+    }
+    func set(_ key: String, _ urls: [URL]) {
+        if entries.count > 50 { entries = entries.filter { Date().timeIntervalSince($0.value.date) < 600 } }
+        entries[key] = (Date(), urls)
     }
 }

@@ -45,6 +45,7 @@ public enum GenericShopParser {
         }
         let products = nodes.filter { isType($0["@type"], "Product") || isType($0["@type"], "ProductGroup") }
         for n in products {
+            if isListingSummary(n, pageURL: pageURL) { continue }
             guard var p = product(from: n, pageURL: pageURL, store: store, defaultCurrency: defaultCurrency) else { continue }
             // A lone Product on a page without its own url is the page itself.
             if n["url"] == nil && products.count > 1 && (n["offers"] as? [String: Any])?["url"] == nil { continue }
@@ -53,6 +54,20 @@ public enum GenericShopParser {
             out.append(p)
         }
         return out
+    }
+
+    /// A category page describing itself as one "Product" whose AggregateOffer spans all its items ("Drujbe STIHL",
+    /// 482–10,299 lei, 91 ratings): that is the listing, not a product. The page's real cards are read instead.
+    static func isListingSummary(_ n: [String: Any], pageURL: URL) -> Bool {
+        guard let o = n["offers"] as? [String: Any], isType(o["@type"], "AggregateOffer") else { return false }
+        let count = number(o["offerCount"]) ?? 0
+        let wideRange: Bool = {
+            guard let low = number(o["lowPrice"]), let high = number(o["highPrice"]), low > 0 else { return false }
+            return high > low * 2
+        }()
+        guard wideRange || count >= 10 else { return false }
+        guard let u = string(n["url"]).flatMap({ ParseUtil.absoluteURL($0, base: pageURL.absoluteString) }) else { return true }
+        return u.path == pageURL.path
     }
 
     private static func collect(_ obj: Any, into nodes: inout [[String: Any]]) {
@@ -157,12 +172,30 @@ public enum GenericShopParser {
     private static let priceRegex = try! NSRegularExpression(
         pattern: #"(?i)(?:(\d{1,3}(?:[.\s ]\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(lei|ron|€|eur|\$|usd|£|gbp)(?![\p{L}]))|(?:(€|\$|£|lei|ron)\s*(\d{1,3}(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?))"#)
     private static let oldPriceTags: Set<String> = ["del", "s", "strike"]
-    private static let oldPriceClassWords = ["old", "regular", "before", "vechi", "initial", "compare", "was-", "list-price", "full-price", "strike", "crossed", "pret-intreg", "recommended"]
+    /// Class words of a crossed-out price, matched as whole class parts ("price-old", "oldPrice") so Tailwind's
+    /// "font-bold" is not an old price.
+    private static let oldPriceClassWords = ["old", "regular", "before", "vechi", "compare", "was", "strike", "crossed", "recommended", "rrp"]
+    private static let oldPriceClassPhrases = ["list-price", "full-price", "pret-intreg", "pret-initial", "initial-price", "line-through"]
     private static let notTitles = ["adauga in cos", "add to cart", "cumpara", "buy now", "vezi detalii", "detalii", "read more", "select options", "alege optiunile", "quick view", "compara", "favorite", "wishlist", "add to wishlist", "in stoc", "stoc epuizat"]
 
     struct ParsedPrice { let value: Double; let currency: String? }
 
-    static func parsePrice(_ text: String, defaultCurrency: String?) -> ParsedPrice? {
+    /// Instalments, savings and per-unit prices are not the price: "24 rate de la 240,29 Lei/luna",
+    /// "Economisesti 1.190 Lei", "12,50 lei/kg".
+    private static let notPriceContext = ["rate de la", "rata", "/luna", "pe luna", "lei/luna", "per month", "/month", "/mo",
+                                          "economisesti", "economisiti", "economie", "you save", "vs nou", "reducere", "discount",
+                                          "/kg", "/buc", "/100", "per kg", "transport", "livrare", "delivery", "shipping"]
+    /// "4.269 99 Lei" (decimals in a <sup>) → "4.269,99 Lei".
+    private static let splitDecimals = try! NSRegularExpression(pattern: #"(?i)(\d)\s+(\d{2})\s*(lei|ron)(?![\p{L}])"#)
+
+    static func isPriceContext(_ text: String) -> Bool {
+        let f = text.lowercased()
+        return !notPriceContext.contains { f.contains($0) }
+    }
+
+    static func parsePrice(_ raw: String, defaultCurrency: String?) -> ParsedPrice? {
+        let text = splitDecimals.stringByReplacingMatches(in: raw, range: NSRange(location: 0, length: (raw as NSString).length),
+                                                          withTemplate: "$1,$2 $3")
         let ns = text as NSString
         guard let m = priceRegex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return nil }
         let num = m.range(at: 1).location != NSNotFound ? ns.substring(with: m.range(at: 1)) : ns.substring(with: m.range(at: 4))
@@ -180,22 +213,33 @@ public enum GenericShopParser {
     }
 
     static func grid(_ doc: Document, pageURL: URL, store: String, defaultCurrency: String?) -> [Product] {
-        // Price holders: the smallest elements whose own text is a price.
+        // Decimals in a superscript ("4.269<sup>99</sup> Lei") would otherwise read as 426,999.
+        for sup in (try? doc.select("sup").array()) ?? [] {
+            let t = ((try? sup.text()) ?? "").trimmingCharacters(in: .whitespaces)
+            if t.count == 2, t.allSatisfy(\.isNumber) { _ = try? sup.text("," + t) }
+        }
+        // Price holders: the smallest elements whose own text is a price, plus elements that carry the price in an
+        // attribute (Magento's data-price-amount, schema.org itemprop=price): "<span>69</span><span>75 Lei</span>".
         let candidates = (try? doc.select("body span, body div, body p, body strong, body b, body ins, body bdi, body em, body small, body td")) ?? Elements()
+        let marked = (try? doc.select("body [data-price-amount], body [itemprop=price]").array()) ?? []
         var cards: [Element] = []
         var seen = Set<ObjectIdentifier>()
-        for el in candidates {
+        for el in candidates.array() + marked {
             let own = el.ownText()
-            guard own.count < 40, own.rangeOfCharacter(from: .decimalDigits) != nil,
-                  parsePrice(own + " " + ((try? el.parent()?.ownText()) ?? ""), defaultCurrency: nil) != nil
-                    || (own.count < 16 && ((try? el.className().lowercased().contains("price")) ?? false) && ParseUtil.price(own) != nil)
+            let context = own + " " + ((try? el.parent()?.ownText()) ?? "")
+            let attributePrice = ((try? el.attr("data-price-amount")) ?? "").isEmpty == false
+                || (try? el.attr("itemprop")) == "price"
+            guard attributePrice || (own.count < 40 && own.rangeOfCharacter(from: .decimalDigits) != nil && isPriceContext(context)
+                  && (parsePrice(context, defaultCurrency: nil) != nil
+                    || (own.count < 16 && ((try? el.className().lowercased().contains("price")) ?? false) && ParseUtil.price(own) != nil)))
             else { continue }
+            if (try? el.attr("data-price-type"))?.lowercased().contains("old") == true { continue }
             if isOldPrice(el) { continue }
             // Walk up to the product card: the first ancestor holding a link and an image.
             var node: Element? = el.parent()
             var depth = 0
             while let n = node, depth < 8 {
-                let hasImg = !(((try? n.select("img")) ?? Elements()).isEmpty())
+                let hasImg = ((try? n.select("img").array()) ?? []).contains(where: isProductImage)
                 let links = Set(((try? n.select("a[href]").array()) ?? []).compactMap { try? $0.attr("href") }.filter { !$0.hasPrefix("#") && !$0.hasPrefix("javascript") && !$0.contains("add-to-cart") })
                 if hasImg && !links.isEmpty {
                     // Too big = a whole grid, not a card.
@@ -224,11 +268,49 @@ public enum GenericShopParser {
         var i = 0
         while let e = n, i < 3 {
             if oldPriceTags.contains(e.tagName().lowercased()) { return true }
-            let cls = ((try? e.className()) ?? "").lowercased()
-            if !cls.isEmpty, oldPriceClassWords.contains(where: { cls.contains($0) }) { return true }
+            let cls = ((try? e.className()) ?? "")
+            if !cls.isEmpty, isOldPriceClass(cls) { return true }
             n = e.parent(); i += 1
         }
         return false
+    }
+
+    /// `data-price-amount="69,75"` (Magento) or `<meta itemprop="price" content="69.75">`, skipping old prices.
+    static func attributePrice(_ card: Element, defaultCurrency: String?) -> ParsedPrice? {
+        for e in (try? card.select("[data-price-amount], [itemprop=price]").array()) ?? [] {
+            if isOldPrice(e) || (try? e.attr("data-price-type"))?.lowercased().contains("old") == true { continue }
+            let raw = ((try? e.attr("data-price-amount")) ?? "").isEmpty ? ((try? e.attr("content")) ?? "") : ((try? e.attr("data-price-amount")) ?? "")
+            guard let v = ParseUtil.price(raw), v > 0, v < 1_000_000 else { continue }
+            let cur = (try? card.select("[itemprop=priceCurrency]").first()?.attr("content"))?.uppercased()
+            return ParsedPrice(value: v, currency: (cur?.isEmpty == false ? cur : nil) ?? defaultCurrency)
+        }
+        return nil
+    }
+
+    /// Not a delivery icon, logo or badge: "icon-shipping-car.svg", 24×24 images.
+    static func isProductImage(_ img: Element) -> Bool {
+        let src = (((try? img.attr("data-src")) ?? "").isEmpty ? ((try? img.attr("src")) ?? "") : ((try? img.attr("data-src")) ?? "")).lowercased()
+        let cls = ((try? img.className()) ?? "").lowercased()
+        if src.hasSuffix(".svg") || src.contains(".svg?") { return false }
+        if ["icon", "logo", "badge", "flag", "rating", "star"].contains(where: { cls.contains($0) || src.split(separator: "/").last?.contains($0) == true }) {
+            return false
+        }
+        for a in ["width", "height"] {
+            if let v = Int((try? img.attr(a)) ?? ""), v > 0, v < 48 { return false }
+        }
+        return true
+    }
+
+    static func isOldPriceClass(_ cls: String) -> Bool {
+        let lower = cls.lowercased()
+        if oldPriceClassPhrases.contains(where: { lower.contains($0) }) { return true }
+        // "price--old", "old_price", "oldPrice" → old, price
+        let spaced = cls.replacingOccurrences(of: #"([a-z])([A-Z])"#, with: "$1 $2", options: .regularExpression).lowercased()
+        let parts = spaced.split(whereSeparator: { !$0.isLetter })
+        if parts.contains(where: { p in oldPriceClassWords.contains { p == $0 || (p.hasPrefix($0) && p.hasSuffix("price")) } }) { return true }
+        // A discount badge ("product-icons discount": "841 lei Reducere"), not a "discount-price".
+        let badge: Set<Substring> = ["discount", "saving", "savings", "economie", "reducere"]
+        return parts.contains(where: badge.contains) && !parts.contains("price") && !parts.contains("pret")
     }
 
     static func gridProduct(_ card: Element, pageURL: URL, store: String, defaultCurrency: String?) -> Product? {
@@ -273,7 +355,9 @@ public enum GenericShopParser {
         var fallback: ParsedPrice?
         for e in (try? card.select("*").array()) ?? [] {
             let t = (try? e.text()) ?? ""
-            guard t.count < 60, !isOldPrice(e), let p = parsePrice(t, defaultCurrency: defaultCurrency) else { continue }
+            guard t.count < 60, !isOldPrice(e), isPriceContext(t), let p = parsePrice(t, defaultCurrency: defaultCurrency) else { continue }
+            // "Rate de la <span>240,29 lei</span>/luna": the words around the number decide.
+            if let parentOwn = e.parent()?.ownText(), !isPriceContext(parentOwn) { continue }
             let containsOld = ((try? e.select("del, s, strike").isEmpty()) == false)
                 || (((try? e.select("[class]").array()) ?? []).contains { $0 !== e && isOldPrice($0) })
             if containsOld { continue }
@@ -284,7 +368,11 @@ public enum GenericShopParser {
             if fallback == nil { fallback = p }
         }
         price = price ?? fallback
-        let imgEl = try? card.select("img").first()
+        if let p = attributePrice(card, defaultCurrency: defaultCurrency), price == nil || abs(price!.value - p.value) > 0.01 {
+            // The machine-readable price beats text that was split over several elements.
+            price = p
+        }
+        let imgEl = ((try? card.select("img").array()) ?? []).first(where: isProductImage)
         var img = ""
         for a in ["data-src", "data-lazy-src", "data-original", "src", "data-srcset", "srcset"] {
             let v = ((try? imgEl?.attr(a)) ?? "").split(separator: " ").first.map(String.init) ?? ""

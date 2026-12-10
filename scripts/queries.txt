@@ -1,5 +1,6 @@
 # Live usage test queries: <query> | <required words>
-# Every result title must contain one alternative (a/b/c) of each ;-separated part, in any language.
+# Every result title must contain one alternative (a/b/c) of each ;-separated part, in any language,
+# and never a part written as !word.
 # Romanian and English on purpose: the app must understand both.
 
 # Electronics
@@ -129,3 +130,48 @@ lanterna frontala | lanterna/flashlight/headlamp/frontala
 papusa barbie | barbie
 manusi de iarna | manusi/gloves
 fular lana | fular/scarf/esarfa
+
+# Exact models: a named model is not its Pro / Plus / Ultra / FE sibling
+iphone 15 case | iphone 15 ; !15 pro max ; !15 plus
+husa iphone 15 pro | iphone 15 pro ; !pro max
+iphone 15 pro max case | iphone 15 pro max
+galaxy s24 | s24 ; !ultra ; !s24 fe ; !s24 plus
+samsung galaxy s24 ultra | s24 ultra
+husa galaxy s24 | s24 ; !ultra ; !s24 fe ; !s24 plus
+airpods pro 2 | airpods pro
+ipad air | ipad air
+apple watch series 9 | apple watch ; 9 ; !ultra
+pixel 8 | pixel 8 ; !8 pro ; !8a
+redmi note 13 | note 13 ; !13 pro
+xiaomi 14 | xiaomi 14 ; !ultra ; !14t
+macbook air m2 | macbook air ; m2
+playstation 5 | playstation 5/ps5
+nintendo switch | switch
+
+# New shops: groceries, DIY, toys, IT
+drujba stihl | stihl ; drujba/chainsaw/motofierastrau/fierastrau
+masina de gaurit bosch | bosch ; gaurit/drill/bormasina/autofiletanta/drill driver
+vopsea lavabila alba | vopsea/paint
+furtun gradina 25m | furtun/hose
+scara aluminiu | scara/ladder
+bec led e27 | bec/bulb/led
+lego city | lego ; city
+lego technic | lego ; technic
+papusa barbie | barbie
+puzzle 1000 piese | puzzle
+joc de societate | joc/game/joc de societate/board game
+carucior copii | carucior/stroller/pram
+laptop asus | asus ; laptop/notebook
+placa video rtx 4060 | rtx 4060/rtx4060
+ssd 1tb nvme | ssd ; 1tb/1 tb
+monitor lg 27 | lg ; monitor
+cafea boabe lavazza | lavazza
+ciocolata milka | milka
+apa minerala | apa/water
+detergent rufe | detergent
+ulei de masline | ulei/oil ; masline/olive/olive oil
+hartie igienica | hartie/toilet paper/hartie igienica
+
+# Prices: instalments, savings and Tailwind classes must not be read as the price
+telefon samsung reconditionat | samsung ; telefon/phone/smartphone/galaxy
+iphone 13 reconditionat | iphone 13 ; !13 pro ; !13 mini

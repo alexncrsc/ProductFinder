@@ -40,12 +40,9 @@ public struct SearchQuery: Hashable, Sendable {
 }
 
 public enum Currency {
-    /// Approximate RON rates, only used for budget filtering across stores.
-    static let toRON: [String: Double] = ["RON": 1, "EUR": 5.05, "USD": 4.40, "GBP": 5.90]
-
+    /// Lei for an amount in any currency, at today's BNR rate (see `ExchangeRates`).
     public static func toRON(_ amount: Double, _ currency: String?) -> Double? {
-        guard let rate = toRON[(currency ?? "RON").uppercased()] else { return nil }
-        return amount * rate
+        ExchangeRates.shared.toRON(amount, currency)
     }
 
     static func code(for token: String) -> String? {

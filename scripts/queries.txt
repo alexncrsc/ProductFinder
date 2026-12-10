@@ -140,10 +140,10 @@ samsung galaxy s24 ultra | s24 ultra
 husa galaxy s24 | s24 ; !s24 ultra ; !s24 fe ; !galaxy s24 plus
 airpods pro 3 | airpods pro ; !pro 2
 ipad air | ipad air
-apple watch series 9 | apple watch ; 9 ; !ultra
-pixel 8 | pixel 8 ; !8 pro ; !8a
-redmi note 13 | note 13 ; !13 pro
-xiaomi 14 | xiaomi 14 ; !ultra ; !14t
+apple watch series 9 | apple watch/watch series 9 ; 9 ; !ultra
+pixel 10 | pixel 10 ; !10 pro ; !10a
+redmi note 15 | note 15 ; !15 pro
+xiaomi 15 | xiaomi 15 ; !15 ultra ; !15 pro ; !15t
 macbook air m5 | macbook air ; m5
 playstation 5 | playstation 5/ps5
 nintendo switch | switch

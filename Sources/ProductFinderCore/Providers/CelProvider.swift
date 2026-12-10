@@ -14,6 +14,8 @@ public struct CelProvider: ProductProvider {
             .map { $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? $0 }
         guard !words.isEmpty, let url = URL(string: "https://www.cel.ro/cauta/\(words.joined(separator: "+"))/") else { return [] }
         let html = try await client.html(url, acceptLanguage: "ro-RO,ro;q=0.9,en;q=0.8")
+        // Never get around a captcha: report the shop as limiting requests.
+        if ParseUtil.isCaptchaGate(html) { throw FetchError.blocked("captcha") }
         let products = try Self.parse(html)
         if products.isEmpty && ParseUtil.looksLikeChallenge(html) { throw FetchError.blocked("challenge page") }
         return products

@@ -16,6 +16,9 @@ struct SearchView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            if !showSettings && model.clipboardHasLink && model.readingLink == nil && model.linkedProduct == nil {
+                ClipboardChip(model: model)
+            }
             ZStack {
                 if showSettings {
                     SettingsView(model: model)
@@ -30,7 +33,10 @@ struct SearchView: View {
         }
         .frame(width: 440, height: 660)
         .background(.regularMaterial)
-        .onAppear { focus = .search }
+        .onAppear { focus = .search; model.checkClipboard() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            model.checkClipboard()
+        }
         .onChange(of: model.isSearching) { _, searching in
             if !searching, !model.products.isEmpty { focus = .results }
         }
@@ -106,24 +112,43 @@ struct SearchView: View {
 
     @ViewBuilder
     private var content: some View {
-        if model.isSearching && model.result == nil {
-            SearchingView(sources: SearchEngine.allSourceNames.filter(model.enabledSources.contains))
+        if let url = model.readingLink {
+            SearchingView(sources: [], message: "Reading the product on \(LinkLookup.storeName(url))…")
+        } else if let error = model.linkError, model.result == nil {
+            linkErrorView(error)
+        } else if model.isSearching && model.result == nil {
+            SearchingView(sources: SearchEngine.allSourceNames.filter(model.enabledSources.contains),
+                          message: model.linkedProduct.map { "Looking for \($0.title.prefix(40))… in every shop" })
         } else if let r = model.result {
             VStack(spacing: 0) {
                 StatusBar(result: r, isSearching: model.isSearching, retry: model.retry)
+                if model.linkedProduct != nil { LinkBanner(model: model) }
                 if r.products.isEmpty {
                     emptyState(r)
                 } else {
-                    ResultCarousel(model: model)
-                        .focusable()
-                        .focusEffectDisabled()
-                        .focused($focus, equals: .results)
-                        .onKeyPress(.leftArrow) { model.previous(); return .handled }
-                        .onKeyPress(.rightArrow) { model.next(); return .handled }
-                        .onKeyPress(.return) {
-                            if let p = model.current?.product { model.open(p) }
-                            return .handled
-                        }
+                    ResultsToolbar(model: model)
+                    if model.products.isEmpty {
+                        filteredOut
+                    } else if model.viewMode == .list {
+                        ResultList(model: model)
+                            .focusable()
+                            .focusEffectDisabled()
+                            .focused($focus, equals: .results)
+                            .onKeyPress(.upArrow) { model.previous(); return .handled }
+                            .onKeyPress(.downArrow) { model.next(); return .handled }
+                            .onKeyPress(.return) { model.viewMode = .carousel; return .handled }
+                    } else {
+                        ResultCarousel(model: model)
+                            .focusable()
+                            .focusEffectDisabled()
+                            .focused($focus, equals: .results)
+                            .onKeyPress(.leftArrow) { model.previous(); return .handled }
+                            .onKeyPress(.rightArrow) { model.next(); return .handled }
+                            .onKeyPress(.return) {
+                                if let p = model.current?.product { model.open(p) }
+                                return .handled
+                            }
+                    }
                 }
             }
         } else {
@@ -156,6 +181,7 @@ struct SearchView: View {
                     feature("globe", "Every shop", "Big stores plus the small shops a normal web search finds.")
                     feature("eye.slash", "No ads", "Sponsored and promoted listings are removed.")
                     feature("star.leadinghalf.filled", "Real reviews", "Ranked by how well they match and by honest ratings.")
+                    feature("arrow.down.circle", "Find it cheaper", "Paste a product link from any shop to see who sells it for less.")
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -211,6 +237,36 @@ struct SearchView: View {
                 Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private func linkErrorView(_ message: String) -> some View {
+        VStack(spacing: 10) {
+            Spacer()
+            Image(systemName: "link.badge.plus")
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+            Text("Couldn't read that link").font(.headline)
+            Text(message).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button("OK") { model.clearLink(); model.queryText = ""; focus = .search }
+                .buttonStyle(BrandButtonStyle())
+            Spacer()
+        }
+        .padding(.horizontal, 30)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var filteredOut: some View {
+        VStack(spacing: 10) {
+            Spacer()
+            Image(systemName: "line.3.horizontal.decrease.circle")
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+            Text("Nothing matches these filters").font(.headline)
+            Button("Clear filters") { model.filter = ResultFilter() }
+                .buttonStyle(BrandButtonStyle())
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func emptyState(_ r: SearchResult) -> some View {
@@ -277,6 +333,7 @@ struct SearchView: View {
 
 struct SearchingView: View {
     let sources: [String]
+    var message: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Shimmer(corner: Theme.corner).frame(height: 230)
@@ -286,9 +343,9 @@ struct SearchingView: View {
             Spacer()
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(sources.count > 4
+                Text(message ?? (sources.count > 4
                      ? "Searching \(sources.filter { $0 != WebShopsProvider.sourceName }.count) shops and the web…"
-                     : "Searching \(sources.map { $0 == WebShopsProvider.sourceName ? "shops on the web" : $0 }.joined(separator: ", "))…")
+                     : "Searching \(sources.map { $0 == WebShopsProvider.sourceName ? "shops on the web" : $0 }.joined(separator: ", "))…"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -382,5 +439,107 @@ struct StatusBar: View {
         .padding(.vertical, 3)
         .background(Capsule().fill(Color.primary.opacity(0.06)))
         .help(help)
+    }
+}
+
+// MARK: - Find it cheaper
+
+/// "Link copied — find it cheaper": the clipboard is read only when this is clicked.
+struct ClipboardChip: View {
+    let model: AppModel
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { model.findCheaperFromClipboard() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "doc.on.clipboard")
+                    Text("Link copied").fontWeight(.semibold)
+                    Text("Find it cheaper").foregroundStyle(Theme.blue)
+                    Image(systemName: "arrow.right").font(.caption2.weight(.bold)).foregroundStyle(Theme.blue)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Compare the product in the copied link with every shop")
+            Spacer()
+            Button { model.clipboardHasLink = false } label: { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Dismiss")
+        }
+        .font(.caption)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.brandSoft))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+    }
+}
+
+/// The pasted link compared with every shop: "Cheaper at kfea.ro: 102,99 lei · save 17 lei".
+struct LinkBanner: View {
+    let model: AppModel
+    var body: some View {
+        if let link = model.linkedProduct {
+            HStack(spacing: 10) {
+                RemoteImage(url: link.imageURL)
+                    .frame(width: 34, height: 34)
+                    .padding(3)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Your link: \(link.store) · \(link.formattedPrice ?? "no price shown")" + (link.inStock ? "" : " · out of stock"))
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                    verdict(link)
+                }
+                Spacer(minLength: 4)
+                if let c = model.linkComparison?.cheaper, let cheap = c.priceRON, let mine = Offer(link).priceRON {
+                    Text("−\(Product.lei((mine - cheap).rounded()))")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Capsule().fill(Theme.good))
+                        .help("You save this much")
+                        .fixedSize()
+                }
+                Button { model.clearLink() } label: { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Stop comparing with this link")
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Theme.brandSoft))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 6)
+            .help(link.title)
+        }
+    }
+
+    @ViewBuilder
+    private func verdict(_ link: Product) -> some View {
+        if let cmp = model.linkComparison {
+            if let c = cmp.cheaper {
+                Button { model.open(c.url) } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.down.circle.fill")
+                        Text("Cheaper at \(c.store): \(c.formattedPrice ?? "")").fontWeight(.bold)
+                        Image(systemName: "arrow.up.right").font(.caption2.weight(.bold))
+                    }
+                    .font(.caption)
+                    .foregroundStyle(Theme.good)
+                    .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .help("Open on \(c.store)")
+            } else if cmp.offers > 1 {
+                Label("Your link has the best price of \(cmp.offers) shops", systemImage: "checkmark.seal.fill")
+                    .foregroundStyle(Theme.good)
+            } else {
+                Label(model.isSearching ? "Comparing with every shop…" : "No other shop found with this exact product", systemImage: "info.circle")
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            Label(model.isSearching ? "Comparing with every shop…" : "Not found in the other shops", systemImage: "info.circle")
+                .foregroundStyle(.secondary)
+        }
     }
 }

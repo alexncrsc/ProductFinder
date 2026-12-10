@@ -57,7 +57,10 @@ enum AccuracyTests {
         let ron = Product(title: "x", url: URL(string: "https://a.ro/x")!, imageURL: nil, price: 100, currency: "RON",
                           rating: nil, reviewCount: nil, store: "a.ro")
         expect(ron.approxLeiLabel == nil, "no ≈ for lei prices")
-        expect(Product.lei(2240.4) == "2,240 lei" && Product.lei(46.5) == "46.5 lei")
+        expect(Product.lei(2240.4) == "2.240 lei" && Product.lei(46.5) == "46,50 lei", "\(Product.lei(2240.4)) \(Product.lei(46.5))")
+        // One Romanian style everywhere, whatever the Mac's language.
+        expect(Product.format(1145.95, "RON") == "1.145,95 lei" && Product.format(1500, "RON") == "1.500 lei"
+               && Product.format(49.9, "EUR") == "€49,90", "\(Product.format(1145.95, "RON") ?? "")")
     }
 
     static func modelVariants() {
@@ -307,3 +310,86 @@ extension AccuracyTests {
         expect(r.count == 1 && r.first?.product.price == 45, "\(r.map { ($0.product.title, $0.product.price as Any) })")
     }
 }
+
+extension AccuracyTests {
+    /// Samsung's own "Galaxy S24 | S24+" page has no price and no picture: it goes after real listings.
+    static func incompleteListingsLast() {
+        var page = phone("Samsung Galaxy S24 | S24+", store: "samsung.com")
+        page.price = nil
+        page.imageURL = nil
+        let r = Ranker(maxResults: 10, useEmbeddings: false)
+            .rank([page, phone("Samsung Galaxy S24 128GB Onyx Black", store: "eMAG", price: 3499)], for: QueryParser.parse("galaxy s24")).ranked
+        expect(r.last?.product.store == "samsung.com" && r.count == 2, "\(r.map(\.product.store))")
+        expect(SearchEngine.Options().perSourceTimeout <= .seconds(8), "no source holds the results longer than 8 s")
+    }
+}
+
+extension AccuracyTests {
+    /// CEL.ro answers scripts with a captcha plus a sidebar of the same products for every search: that is a
+    /// blocked shop, not 34 results.
+    static func captchaIsBlocked() {
+        let gate = """
+        <html><body><form action="/cauta/casti+jbl/&amp;check=x" method="post">
+        <div class="g-recaptcha" data-sitekey="k" action="celcaptcha" data-callback="onCaptchaOk"></div></form>
+        <div class="productListing-tot"><a href="/filament-petg"><img src="/f.jpg">Filament PETG Smart Print negru 1kg</a>
+        <span class="price">70 lei</span></div></body></html>
+        """
+        expect(ParseUtil.isCaptchaGate(gate))
+        expect(!ParseUtil.isCaptchaGate(try! fixture("emag")), "a normal results page is not a gate")
+        expect(!ParseUtil.isCaptchaGate(try! fixture("product-kfea")))
+        expect(ParseUtil.isCaptchaGate("<html><head><title>Just a moment...</title></head><script>window._cf_chl_opt={}</script></html>"))
+        // A normal shop page behind Cloudflare carries its bot-detection script: still a normal page.
+        expect(!ParseUtil.isCaptchaGate("<html><title>Lego City</title><script>var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'</script></html>"))
+    }
+}
+
+extension AccuracyTests {
+    /// Price-history and comparison sites are not shops: never read them (pretistoric.ro, istoric-preturi.info
+    /// turned up as "offers" in a live run).
+    static func comparatorsAreNotShops() {
+        let urls = ["https://pretistoric.ro/produs/laptop-asus-vivobook-s16-548685",
+                    "https://www.istoric-preturi.info/pd/73807191/60479_7235/lego-city-duba",
+                    "https://www.pricy.ro/productdetails/x", "https://www.skroutz.ro/s/23724606/stanley.html",
+                    "https://8a.ro/sticla-termica-stanley-flowstate"].map { URL(string: $0)! }
+        let picked = WebShopsProvider.pickShops(urls).compactMap(\.host)
+        expect(picked == ["8a.ro"], "\(picked)")
+    }
+}
+
+extension AccuracyTests {
+    /// "pixel 10" names the phone: "SPIDERCASE Magnetic for Google Pixel 10/Pixel 10 Pro Case" is not it.
+    static func bareDeviceNameMeansDevice() {
+        let items = [phone("Google Pixel 10 128GB Obsidian", store: "eMAG", price: 3999),
+                     phone("SPIDERCASE Magnetic for Google Pixel 10/Pixel 10 Pro Case", store: "Amazon.de", price: 90),
+                     phone("Folie sticla Google Pixel 10, tempered glass", store: "eMAG", price: 30)]
+        let r = Ranker(maxResults: 10, useEmbeddings: false).rank(items, for: QueryParser.parse("pixel 10")).ranked
+        expect(r.map(\.product.price) == [3999], "\(r.map(\.product.title))")
+        let cases = Ranker(maxResults: 10, useEmbeddings: false).rank(items, for: QueryParser.parse("husa pixel 10")).ranked
+        expect(cases.contains { $0.product.price == 90 }, "asking for a case still finds cases")
+    }
+}
+
+extension AccuracyTests {
+    /// Apple's model answered "PRODUCT: iphone 13 reconditioned" and no title says that: a model name is not a type.
+    static func modelNameIsNotAType() {
+        let base = QueryParser.parse("iphone 13 reconditionat")
+        let q = AppleQueryInterpreter.merge(base, modelOutput: "PRODUCT: iphone 13 reconditioned\nFEATURES: refurbished")
+        expect(q.productType?.display == "phone", "\(q.productType?.display ?? "-")")
+        let r = Ranker(maxResults: 10, useEmbeddings: false)
+            .rank([phone("iPhone 13 128GB red recondiționat", store: "eMAG", price: 1500)], for: q).ranked
+        expect(r.count == 1, "the refurbished iPhone 13 is found")
+    }
+}
+
+extension AccuracyTests {
+    /// "sony wh-1000xm5" names no product type but ITGalaxy sells it; "lego 60479" is Noriel's.
+    static func brandsRouteSpecialistShops() {
+        func asked(_ q: String) -> [String] { SiteSearchProvider.all.filter { $0.isRelevant(QueryParser.parse(q)) }.map(\.name) }
+        expect(asked("sony wh-1000xm5").contains("ITGalaxy"), "\(asked("sony wh-1000xm5"))")
+        expect(asked("lego 60479").contains("Noriel") && !asked("lego 60479").contains("ITGalaxy"), "\(asked("lego 60479"))")
+        expect(asked("makita dhp485").contains("Dedeman"))
+        expect(asked("pixel 10").contains("ITGalaxy"), "a phone model is electronics")
+        expect(!asked("cafea boabe lavazza").contains("ITGalaxy") && !asked("cafea boabe lavazza").contains("Noriel"))
+    }
+}
+

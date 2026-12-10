@@ -91,6 +91,15 @@ enum ParseUtil {
     }
 
     /// A page with no product cards that looks like an anti-bot challenge.
+    /// A captcha or bot-check gate, even when the page around it shows some (unrelated) products:
+    /// CEL.ro answers every search with its captcha and a sidebar of the same 34 items.
+    static func isCaptchaGate(_ html: String) -> Bool {
+        let l = html.prefix(300_000).lowercased()
+        // Not "challenge-platform" alone: Cloudflare adds a /challenge-platform/scripts/jsd/ script to normal pages.
+        return l.contains("celcaptcha") || l.contains("data-callback=\"oncaptchaok\"") || l.contains("_cf_chl_opt")
+            || l.contains("<title>just a moment") || l.contains("validatecaptcha") || l.contains("captcha-delivery")
+    }
+
     static func looksLikeChallenge(_ html: String) -> Bool {
         let l = html.prefix(150_000).lowercased()
         return l.contains("cf-chl") || l.contains("challenge-platform") || l.contains("are you a robot")

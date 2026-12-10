@@ -130,7 +130,11 @@ public enum GenericShopParser {
             price: price, currency: price == nil ? nil : (currency == "LEI" ? "RON" : currency),
             rating: (ratingValue ?? 0) > 0 ? min(5, ratingValue!) : nil,
             reviewCount: reviews.map { Int($0) },
-            store: store, category: string(n["category"]), inStock: inStock)
+            store: store, category: string(n["category"]), inStock: inStock,
+            // eMAG puts the barcode in "mpn": 8–14 digits is a GTIN whatever the field is called.
+            gtin: ["gtin13", "gtin", "gtin12", "gtin14", "gtin8", "ean"].lazy.compactMap { string(n[$0]) ?? string(offer[$0]) }.first
+                ?? string(n["mpn"]).flatMap { $0.range(of: #"^\d{8,14}$"#, options: .regularExpression) != nil ? $0 : nil },
+            mpn: string(n["mpn"]))
     }
 
     private static func decodeEntities(_ s: String) -> String {
@@ -386,5 +390,123 @@ public enum GenericShopParser {
             title: title, url: url, imageURL: ParseUtil.absoluteURL(img, base: base),
             price: price?.value, currency: price?.currency, rating: nil, reviewCount: nil,
             store: store, isSponsored: ParseUtil.looksSponsored(card), inStock: !outOfStock)
+    }
+}
+
+// MARK: - One product page ("Find it cheaper", price checks)
+
+extension GenericShopParser {
+    /// The product a product page is about, at the price shown there: JSON-LD first, then microdata,
+    /// then the page's heading and meta tags. Nil when the page doesn't look like one product.
+    public static func pageProduct(_ html: String, pageURL: URL) -> Product? {
+        guard let doc = try? SwiftSoup.parse(html, pageURL.absoluteString) else { return nil }
+        let store = storeName(pageURL)
+        let defaultCurrency = (pageURL.host ?? "").hasSuffix(".ro") ? "RON" : nil
+
+        var nodes: [[String: Any]] = []
+        for s in (try? doc.select("script[type=application/ld+json]")) ?? Elements() {
+            let raw = s.data().trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: #"[\u0000-\u001F]"#, with: " ", options: .regularExpression)
+            guard let d = raw.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: d, options: [.fragmentsAllowed]) else { continue }
+            collect(obj, into: &nodes)
+        }
+        // The page's own product has this page's URL (or none); related products link elsewhere.
+        func points(_ n: [String: Any]) -> Int {
+            var s = 0
+            if let u = string(n["url"]).flatMap({ ParseUtil.absoluteURL($0, base: pageURL.absoluteString) }) {
+                s += samePage(u, pageURL) ? 3 : -2
+            } else { s += 1 }
+            if n["offers"] != nil { s += 1 }
+            if string(n["name"]) != nil { s += 1 }
+            return s
+        }
+        let candidates = nodes.enumerated()
+            .filter { isType($0.element["@type"], "Product") || isType($0.element["@type"], "ProductGroup") }
+            .sorted { (points($0.element), -$0.offset) > (points($1.element), -$1.offset) }
+        var found: Product?
+        if let best = candidates.first, points(best.element) > 0,
+           let p = product(from: best.element, pageURL: pageURL, store: store, defaultCurrency: defaultCurrency), p.title.count >= 4 {
+            found = p
+        } else if let p = microdata(doc, pageURL: pageURL, store: store, defaultCurrency: defaultCurrency).first(where: { samePage($0.url, pageURL) })
+                    ?? microdata(doc, pageURL: pageURL, store: store, defaultCurrency: defaultCurrency).first {
+            found = p
+        }
+
+        // Fill what is missing from the page itself (Amazon has no structured data at all).
+        let heading = [
+            text(doc, "#productTitle"), text(doc, "h1"),
+            meta(doc, "og:title").map(stripSiteSuffix),
+        ].compactMap { $0 }.first { $0.count >= 4 }
+        var p = found ?? {
+            guard let heading else { return nil }
+            return Product(title: heading, url: pageURL, imageURL: nil, price: nil, currency: nil,
+                           rating: nil, reviewCount: nil, store: store)
+        }()
+        guard p != nil else { return nil }
+        p!.url = pageURL
+        // The page the user chose is not an ad, whatever promo badge it carries.
+        p!.isSponsored = false
+        p!.isStorePromoted = false
+        p!.title = ParseUtil.clean(p!.title)
+        if p!.imageURL == nil, let img = meta(doc, "og:image") ?? attr(doc, "#landingImage", "src") {
+            p!.imageURL = ParseUtil.absoluteURL(img, base: pageURL.absoluteString)
+        }
+        if p!.price == nil, let pr = metaPrice(doc, defaultCurrency: defaultCurrency, host: pageURL.host ?? "") {
+            p!.price = pr.value
+            p!.currency = pr.currency
+        }
+        // Only a heading, and no price: a category or search page ("Telefoane Mobile"), not one product.
+        if found == nil && p!.price == nil && meta(doc, "og:type")?.lowercased().contains("product") != true { return nil }
+        return p
+    }
+
+    static func samePage(_ a: URL, _ b: URL) -> Bool {
+        baseHost(a) == baseHost(b) && a.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == b.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+
+    private static func text(_ doc: Document, _ css: String) -> String? {
+        guard let t = try? doc.select(css).first()?.text() else { return nil }
+        let c = ParseUtil.clean(t)
+        return c.isEmpty ? nil : c
+    }
+
+    private static func attr(_ doc: Document, _ css: String, _ name: String) -> String? {
+        guard let v = try? doc.select(css).first()?.attr(name), !v.isEmpty else { return nil }
+        return v
+    }
+
+    private static func meta(_ doc: Document, _ property: String) -> String? {
+        attr(doc, "meta[property=\(property)]", "content") ?? attr(doc, "meta[name=\(property)]", "content")
+    }
+
+    /// "Apa de Parfum … - eMAG.ro" → "Apa de Parfum …"
+    static func stripSiteSuffix(_ s: String) -> String {
+        for sep in [" - ", " | ", " – ", " — "] {
+            if let r = s.range(of: sep, options: .backwards), s.distance(from: r.upperBound, to: s.endIndex) <= 30 {
+                return String(s[..<r.lowerBound])
+            }
+        }
+        return s
+    }
+
+    private static func metaPrice(_ doc: Document, defaultCurrency: String?, host: String) -> ParsedPrice? {
+        if let amount = meta(doc, "product:price:amount") ?? meta(doc, "og:price:amount"), let v = ParseUtil.price(amount), v > 0 {
+            let cur = (meta(doc, "product:price:currency") ?? meta(doc, "og:price:currency"))?.uppercased()
+            return ParsedPrice(value: v, currency: cur ?? defaultCurrency)
+        }
+        if let el = try? doc.select("[itemprop=price]").first() {
+            let raw = (try? el.attr("content")).flatMap { $0.isEmpty ? nil : $0 } ?? ((try? el.text()) ?? "")
+            if let v = ParseUtil.price(raw), v > 0 {
+                let cur = (try? doc.select("[itemprop=priceCurrency]").first()?.attr("content")).flatMap { $0.isEmpty ? nil : $0.uppercased() }
+                return ParsedPrice(value: v, currency: cur ?? defaultCurrency)
+            }
+        }
+        // Amazon: the buy-box price.
+        for css in ["#corePrice_feature_div .a-offscreen", "#corePriceDisplay_desktop_feature_div .a-offscreen", ".a-price .a-offscreen"] {
+            if let t = text(doc, css), let v = ParseUtil.price(t), v > 0 {
+                return ParsedPrice(value: v, currency: AmazonProvider.currencyCode(t, host: host))
+            }
+        }
+        return nil
     }
 }

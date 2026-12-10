@@ -139,6 +139,15 @@ public enum AppleQueryInterpreter {
                     q.groups.append(TermGroup(display: w, forms: e.allForms, en: e.en[0], ro: e.ro[0], isProductType: false, weight: 1.0))
                 }
             }
+        } else if product.rangeOfCharacter(from: .decimalDigits) != nil {
+            // "iphone 13 reconditioned" is a model, not a kind of product: no title says it in those words.
+            // Use the kind the model name implies (phone, graphics card), when there is one.
+            let f = TextMatch.fold(base.raw)
+            if let type = Lexicon.typeEvidence.first(where: { $0.value.firstMatch(in: f, range: NSRange(location: 0, length: (f as NSString).length)) != nil })?.key,
+               let entry = Lexicon.entries.first(where: { $0.isProductType && $0.en.contains(type) }) {
+                q.groups.insert(TermGroup(display: entry.en[0], forms: entry.allForms, en: entry.en[0], ro: entry.ro[0],
+                                          isProductType: true, weight: 3.0), at: 0)
+            }
         } else {
             // Unknown concept: English only (Amazon), the Romanian stores get the user's own words.
             q.groups.removeAll { $0.forms.contains(product) }

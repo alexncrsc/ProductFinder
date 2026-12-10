@@ -7,9 +7,11 @@ public actor SearchEngine {
         public var useAppleModel: Bool
         public var maxResults: Int
         public var perSourceTimeout: Duration
+        /// Products to compare with whatever the shops return (the product of a pasted link).
+        public var include: [Product] = []
 
         public init(enabledSources: Set<String> = Set(SearchEngine.allSourceNames), useAppleModel: Bool = true,
-                    maxResults: Int = 10, perSourceTimeout: Duration = .seconds(14)) {
+                    maxResults: Int = 10, perSourceTimeout: Duration = .seconds(8)) {
             self.enabledSources = enabledSources
             self.useAppleModel = useAppleModel
             self.maxResults = maxResults
@@ -38,7 +40,7 @@ public actor SearchEngine {
     /// round) are still running; the returned value is always the complete result.
     public func search(_ raw: String, options: Options = .init(),
                        onPartial: (@Sendable (SearchResult) async -> Void)? = nil) async -> SearchResult {
-        let key = raw.lowercased().trimmingCharacters(in: .whitespaces) + "|\(options.enabledSources.sorted())|\(options.useAppleModel)|\(options.maxResults)"
+        let key = raw.lowercased().trimmingCharacters(in: .whitespaces) + "|\(options.enabledSources.sorted())|\(options.useAppleModel)|\(options.maxResults)|\(options.include.map(\.url.absoluteString))"
         if let hit = cache[key], Date().timeIntervalSince(hit.date) < cacheTTL { return hit.result }
         ExchangeRates.shared.refreshInBackgroundIfStale()
 
@@ -50,14 +52,14 @@ public actor SearchEngine {
 
         let (products, statuses) = await fetchAll(query, options: options) { @Sendable partial, partialStatuses in
             guard let onPartial, !partial.isEmpty else { return }
-            let o = Ranker(maxResults: options.maxResults).rank(partial, for: query)
+            let o = Ranker(maxResults: options.maxResults, pinned: Set(options.include.map(\.url))).rank(options.include + partial, for: query)
             guard !o.ranked.isEmpty else { return }
-            await onPartial(SearchResult(query: query, products: o.ranked, sources: partialStatuses,
+            await onPartial(SearchResult(query: query, products: o.ranked, allMatches: o.allMatches, sources: partialStatuses,
                                          sponsoredRemoved: o.sponsoredRemoved, usedAppleModel: query.interpretedByAppleModel,
                                          isPartial: true))
         }
-        let outcome = Ranker(maxResults: options.maxResults).rank(products, for: query)
-        let result = SearchResult(query: query, products: outcome.ranked, sources: statuses,
+        let outcome = Ranker(maxResults: options.maxResults, pinned: Set(options.include.map(\.url))).rank(options.include + products, for: query)
+        let result = SearchResult(query: query, products: outcome.ranked, allMatches: outcome.allMatches, sources: statuses,
                                   sponsoredRemoved: outcome.sponsoredRemoved,
                                   usedAppleModel: query.interpretedByAppleModel)
         // Cache only searches where at least one source worked.

@@ -34,6 +34,10 @@ public struct WebShopsProvider: ProductProvider {
         "mobilissimo.ro", "playtech.ro", "go4it.ro", "ebay.com", "ebay.de", "etsy.com", "aliexpress.com", "temu.com",
         "pcgarage.ro", "flanco.ro", "altex.ro", "mediagalaxy.ro", "decathlon.ro", "notino.ro", "vexio.ro",
         "carrefour.ro", "dedeman.ro", "noriel.ro", "itgalaxy.ro",
+        // Price comparators and price-history sites: not shops, and their data is theirs.
+        "pricy.ro", "xprice.ro", "istoric-preturi.info", "pretistoric.ro", "skroutz.ro", "shopmania.ro",
+        "cumpar.ro", "pricespy.co.uk", "camelcamelcamel.com", "keepa.com",
+        "soundguys.com", "gsmarena.com", "notebookcheck.net",
     ]
     static let skipPathWords = ["/blog", "/forum", "/news", "/stiri", "/articol", "/article", "/review", "/wiki", "/video", "/tag/", "/author/"]
 
@@ -235,7 +239,8 @@ public struct WebShopsProvider: ProductProvider {
     // MARK: Reading one shop
 
     static func readShop(_ url: URL, query: String, terms: [String], client: HTTPClient) async -> [Product] {
-        guard let html = try? await client.html(url, acceptLanguage: "ro-RO,ro;q=0.9,en;q=0.8", attempts: 1) else { return [] }
+        guard let html = try? await client.html(url, acceptLanguage: "ro-RO,ro;q=0.9,en;q=0.8", attempts: 1),
+              !ParseUtil.isCaptchaGate(html) else { return [] }
         var products = GenericShopParser.parse(html, pageURL: url)
         // Not a listing for what the user wants (home page, unrelated category)? Use the shop's own search.
         let relevant = products.filter { p in
@@ -243,7 +248,8 @@ public struct WebShopsProvider: ProductProvider {
             return terms.contains { doc.has($0) }
         }
         if relevant.count < 3, let searchURL = shopSearchURL(html: html, pageURL: url, query: query),
-           let html2 = try? await client.html(searchURL, acceptLanguage: "ro-RO,ro;q=0.9,en;q=0.8", attempts: 1) {
+           let html2 = try? await client.html(searchURL, acceptLanguage: "ro-RO,ro;q=0.9,en;q=0.8", attempts: 1),
+           !ParseUtil.isCaptchaGate(html2) {
             let found = GenericShopParser.parse(html2, pageURL: searchURL)
             if !found.isEmpty { products = found + products.filter { p in relevant.contains(p) } }
         }

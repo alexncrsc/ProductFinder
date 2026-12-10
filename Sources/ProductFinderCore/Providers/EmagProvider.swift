@@ -14,6 +14,7 @@ public struct EmagProvider: ProductProvider {
         guard let url = URL(string: "https://www.emag.ro/search/\(q)") else { return [] }
         let html = try await client.html(url, acceptLanguage: "ro-RO,ro;q=0.9,en;q=0.8")
         let products = try Self.parse(html)
+        if ParseUtil.isCaptchaGate(html) { throw FetchError.blocked("captcha") }
         if products.isEmpty && ParseUtil.looksLikeChallenge(html) { throw FetchError.blocked("challenge page") }
         return products
     }

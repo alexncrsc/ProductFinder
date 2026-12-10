@@ -40,7 +40,7 @@ enum Lexicon {
         .init(en: ["power supply", "psu"], ro: ["sursa"], isProductType: true),
         .init(en: ["ram", "memory"], ro: ["memorie ram", "memorie"], isProductType: true),
         // Phones & tablets
-        .init(en: ["phone", "smartphone"], ro: ["telefon", "smartphone"], isProductType: true),
+        .init(en: ["phone", "smartphone"], ro: ["telefon", "telefoane", "smartphone"], isProductType: true),
         .init(en: ["refurbished", "renewed", "reconditioned"], ro: ["reconditionat", "reconditionata", "reconditionate", "reconditionati"], isProductType: false),
         .init(en: ["tablet"], ro: ["tableta"], isProductType: true),
         .init(en: ["smartwatch", "smart watch"], ro: ["smartwatch", "ceas inteligent"], isProductType: true),
@@ -433,6 +433,12 @@ enum Lexicon {
     ]
 
     /// Accessory words: a title starting with one of these is an accessory, not the product itself.
+    /// Things that go on a device: a title with one of these is not the device itself.
+    static let coverWords: Set<String> = [
+        "husa", "huse", "case", "cases", "cover", "folie", "protector", "skin", "sticker", "pouch", "carcasa", "bumper",
+        "tempered", "sticla", "holder", "suport",
+    ]
+
     static let accessoryWords: Set<String> = [
         "husa", "case", "cover", "cablu", "cable", "adaptor", "adapter", "suport", "stand", "holder", "folie",
         "protector", "pernute", "ear", "earpads", "pads", "replacement", "inlocuire", "rezerva", "filtru",

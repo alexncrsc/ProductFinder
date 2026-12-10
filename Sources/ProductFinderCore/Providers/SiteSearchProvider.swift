@@ -12,18 +12,29 @@ public struct SiteSearchProvider: ProductProvider {
         public let about: String
         /// Product types (`TermGroup.en`) the shop sells; nil = a general shop, asked about everything.
         public let focus: Set<String>?
+        /// Brands that say a query is for this shop when it names no product type ("sony wh-1000xm5", "lego 60479").
+        public var brands: Set<String> = []
     }
+
+    static let electronicsBrands: Set<String> = [
+        "sony", "samsung", "apple", "iphone", "ipad", "macbook", "airpods", "asus", "lenovo", "hp", "dell", "acer", "msi",
+        "logitech", "jbl", "xiaomi", "redmi", "huawei", "bose", "sennheiser", "nvidia", "amd", "intel", "gigabyte",
+        "corsair", "razer", "google", "pixel", "nintendo", "playstation", "xbox", "garmin", "anker", "canon", "nikon",
+        "gopro", "dji", "tp-link", "oneplus", "motorola", "realme", "oppo", "nothing", "steelseries", "hyperx", "kingston",
+    ]
+    static let toyBrands: Set<String> = ["lego", "playmobil", "barbie", "hasbro", "mattel", "hot wheels", "fisher-price", "nerf", "ravensburger", "clementoni"]
+    static let toolBrands: Set<String> = ["bosch", "makita", "dewalt", "einhell", "karcher", "metabo", "ryobi", "milwaukee", "black+decker", "stihl", "husqvarna", "gardena"]
 
     /// Checked with saved pages: each returns at least 20 products with titles, prices and images.
     public static let sites: [Site] = [
         Site(name: "Carrefour", region: "RO", searchURL: "https://carrefour.ro/catalogsearch/result/?q={q}",
              about: "Romania · groceries, drinks, home and small appliances", focus: nil),
         Site(name: "Dedeman", region: "RO", searchURL: "https://www.dedeman.ro/ro/catalogsearch/result/?q={q}",
-             about: "Romania · DIY, tools, garden, home", focus: diy),
+             about: "Romania · DIY, tools, garden, home", focus: diy, brands: toolBrands),
         Site(name: "Noriel", region: "RO", searchURL: "https://www.noriel.ro/catalogsearch/result/?q={q}",
-             about: "Romania · toys, games, baby", focus: kids),
+             about: "Romania · toys, games, baby", focus: kids, brands: toyBrands),
         Site(name: "ITGalaxy", region: "RO", searchURL: "https://www.itgalaxy.ro/cauta/?q={q}",
-             about: "Romania · laptops, PC parts, phones, electronics", focus: electronics),
+             about: "Romania · laptops, PC parts, phones, electronics", focus: electronics, brands: electronicsBrands),
     ]
 
     public static var all: [SiteSearchProvider] { sites.map { SiteSearchProvider(site: $0) } }
@@ -41,8 +52,14 @@ public struct SiteSearchProvider: ProductProvider {
 
     public func isRelevant(_ query: SearchQuery) -> Bool {
         guard let focus = site.focus else { return true }
-        guard let type = query.productType else { return false }
-        return focus.contains(type.en)
+        if let type = query.productType { return focus.contains(type.en) }
+        // No product type: a brand the shop sells, or a model whose kind it sells ("rtx 5060" → graphics card).
+        let f = TextMatch.fold(query.raw)
+        let words = Set(TextMatch.tokens(f))
+        if !site.brands.isDisjoint(with: words) || site.brands.contains(where: { $0.contains(" ") && f.contains($0) }) { return true }
+        return Lexicon.typeEvidence.contains { type, rx in
+            focus.contains(type) && rx.firstMatch(in: f, range: NSRange(location: 0, length: (f as NSString).length)) != nil
+        }
     }
 
     public func search(_ query: SearchQuery) async throws -> [Product] {
@@ -52,6 +69,7 @@ public struct SiteSearchProvider: ProductProvider {
         guard let q = words.addingPercentEncoding(withAllowedCharacters: allowed),
               let url = URL(string: site.searchURL.replacingOccurrences(of: "{q}", with: q)) else { return [] }
         let html = try await client.html(url, acceptLanguage: "ro-RO,ro;q=0.9,en;q=0.8")
+        if ParseUtil.isCaptchaGate(html) { throw FetchError.blocked("captcha") }
         let found = GenericShopParser.parse(html, pageURL: url)
         if found.isEmpty && ParseUtil.looksLikeChallenge(html) { throw FetchError.blocked("challenge page") }
         return found.map { p in

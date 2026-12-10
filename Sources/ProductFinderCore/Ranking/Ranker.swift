@@ -7,11 +7,14 @@ public struct Ranker: Sendable {
     public var maxResults: Int
     public var maxPerStore: Int
     public var useEmbeddings: Bool
+    /// Listings whose offer is always kept, even next to a cheaper one of the same shop (a pasted link).
+    public var pinned: Set<URL>
 
-    public init(maxResults: Int = 10, maxPerStore: Int = 6, useEmbeddings: Bool = true) {
+    public init(maxResults: Int = 10, maxPerStore: Int = 6, useEmbeddings: Bool = true, pinned: Set<URL> = []) {
         self.maxResults = maxResults
         self.maxPerStore = maxPerStore
         self.useEmbeddings = useEmbeddings
+        self.pinned = pinned
     }
 
     // Bayesian prior: an average product is ~4.2★; it takes ~25 reviews to move away from it.
@@ -20,13 +23,16 @@ public struct Ranker: Sendable {
 
     public struct Outcome: Sendable {
         public var ranked: [RankedProduct]
+        /// Every good match, de-duplicated, best first (up to `maxMatches`), for sorting and filtering.
+        public var allMatches: [RankedProduct] = []
         public var sponsoredRemoved: Int
         public var filteredOut: Int
     }
 
     public func rank(_ items: [Product], for q: SearchQuery) -> Outcome {
         let sponsored = items.filter(\.isSponsored).count
-        var pool = items.filter { !$0.isSponsored && $0.inStock && $0.url.scheme == "https" && !$0.title.isEmpty }
+        // A pasted link is compared even when its shop is out of stock: that is when alternatives matter most.
+        var pool = items.filter { (!$0.isSponsored && $0.inStock || pinned.contains($0.url)) && $0.url.scheme == "https" && !$0.title.isEmpty }
         // One listing can arrive twice (two pages of a shop link it): keep its most complete copy.
         var firstAt: [URL: Int] = [:]
         var unique: [Product] = []
@@ -60,8 +66,16 @@ public struct Ranker: Sendable {
         let askedVariants = Self.askedVariants(q)
         let numbered = Self.numberedModels(q)
         let lines = Self.lineVariants(q)
+        // "pixel 10", "rtx 5060": the query names a device without saying "phone"; cases and screen protectors
+        // for it are not what was asked (unless the query asks for one).
+        let namesDevice = q.productType == nil && !q.groups.contains { g in g.forms.contains(where: Lexicon.accessoryWords.contains) }
+            && Lexicon.typeEvidence.values.contains { rx in
+                let f = TextMatch.fold(q.raw)
+                return rx.firstMatch(in: f, range: NSRange(location: 0, length: (f as NSString).length)) != nil
+            }
         var keep = [Bool](repeating: true, count: pool.count)
         for i in pool.indices {
+            if namesDevice && docs[i].tokens.contains(where: Lexicon.coverWords.contains) { keep[i] = false }
             for n in q.negatives where n.forms.contains(where: docs[i].has) { keep[i] = false }
             for m in mandatory where !m.forms.contains(where: docs[i].has) && !Self.hasOrdinal(docs[i], m.display) { keep[i] = false }
             // "iphone 15" is not "iPhone 15 Pro Max": a different model of the same line.
@@ -183,6 +197,10 @@ public struct Ranker: Sendable {
 
             var score = 0.6 * relevance + 0.4 * quality
             if p.isStorePromoted { score -= 0.02 }
+            // A listing you can't judge (no price, no picture: a brand's "choose your model" page) goes after
+            // the ones you can.
+            if p.price == nil { score -= 0.1 }
+            if p.imageURL == nil { score -= 0.05 }
 
             if q.preferCheap, let price = p.price, let ron = Currency.toRON(price, p.currency) {
                 score += 0.08 * (1 - min(1, ron / max(1, medianPriceRON(pool))))
@@ -191,7 +209,7 @@ public struct Ranker: Sendable {
             if !matched.isEmpty { reasons.insert("matches: " + matched.prefix(5).joined(separator: ", "), at: 0) }
 
             scored.append(RankedProduct(product: p, score: score, relevance: relevance, quality: quality,
-                                        matchedTerms: matched, reasons: reasons, alsoAt: []))
+                                        matchedTerms: matched, reasons: reasons))
         }
 
         // Relevance gate: keep good matches; relax if that leaves too little.
@@ -201,26 +219,77 @@ public struct Ranker: Sendable {
         var candidates = strict.count >= 5 ? strict : relaxed
         candidates.sort { $0.score > $1.score }
 
-        // De-duplicate near-identical products across stores (keep the best scored).
-        var final: [RankedProduct] = []
-        var finalDocs: [TextMatch.Doc] = []
-        var perStore: [String: Int] = [:]
-        for c in candidates {
+        // One entry per product: the same product in other shops (or other colours) becomes one of its offers.
+        var merged: [RankedProduct] = []
+        var mergedDocs: [TextMatch.Doc] = []
+        for var c in candidates {
             let d = TextMatch.Doc(c.product.title)
-            if let j = finalDocs.firstIndex(where: { TextMatch.jaccard($0, d) >= 0.8 && TextMatch.compatibleSpecs($0, d) }) {
-                if final[j].product.store != c.product.store, !final[j].alsoAt.contains(c.product.store) {
-                    final[j].alsoAt.append(c.product.store)
-                }
+            if let j = merged.indices.first(where: { Self.sameProduct(merged[$0].product, mergedDocs[$0], c.product, d) }) {
+                if !merged[j].offers.contains(where: { $0.url == c.product.url }) { merged[j].offers.append(Offer(c.product)) }
                 continue
             }
-            if perStore[c.product.store, default: 0] >= maxPerStore { continue }
-            perStore[c.product.store, default: 0] += 1
-            final.append(c)
-            finalDocs.append(d)
+            guard merged.count < Self.maxMatches else { continue }
+            c.offers = [Offer(c.product)]
+            merged.append(c)
+            mergedDocs.append(d)
+        }
+        // One offer per shop: its cheapest (a shop listing one product twice is not two shops) — plus the
+        // pasted link's own listing, which the user must see in the comparison.
+        for i in merged.indices {
+            // In the link's own shop only the link counts: its other listings are other colours or sizes.
+            var seen = Set(merged[i].offers.filter { pinned.contains($0.url) }.map(\.store))
+            merged[i].offers = merged[i].offers.sorted(by: Offer.cheaperFirst).filter { pinned.contains($0.url) || seen.insert($0.store).inserted }
+        }
+
+        // The best few, at most `maxPerStore` from one shop.
+        var final: [RankedProduct] = []
+        var perStore: [String: Int] = [:]
+        for m in merged {
+            if perStore[m.product.store, default: 0] >= maxPerStore { continue }
+            perStore[m.product.store, default: 0] += 1
+            final.append(m)
             if final.count >= maxResults { break }
         }
 
-        return Outcome(ranked: final, sponsoredRemoved: sponsored, filteredOut: items.count - sponsored - final.count)
+        return Outcome(ranked: final, allMatches: merged, sponsoredRemoved: sponsored, filteredOut: items.count - sponsored - final.count)
+    }
+
+    static let maxMatches = 60
+
+    /// The very same product, listed by another shop or in another colour. Never merged: different numbers
+    /// (128 GB vs 256 GB), a part or case for it, or prices more than 2.2× apart.
+    static func sameProduct(_ a: Product, _ da: TextMatch.Doc, _ b: Product, _ db: TextMatch.Doc) -> Bool {
+        // A far-off price is a bundle, a kit or another product: the same barcode may differ by up to 2.2×
+        // between shops, anything else by 1.8×.
+        let ratio: Double? = {
+            guard let pa = a.priceRON, let pb = b.priceRON, pa > 0, pb > 0 else { return nil }
+            return max(pa, pb) / min(pa, pb)
+        }()
+        if let r = ratio, r > 2.2 { return false }
+        // A barcode decides (titles may write the size differently).
+        if let g1 = normalizedGTIN(a.gtin), let g2 = normalizedGTIN(b.gtin) { return g1 == g2 }
+        if let r = ratio, r > 1.8 { return false }
+        guard TextMatch.compatibleSpecs(da, db) else { return false }
+        if isAccessoryTitle(da) != isAccessoryTitle(db) { return false }
+        if TextMatch.jaccard(da, db) >= 0.8 || TextMatch.sameIgnoringColors(da, db) { return true }
+        // "Casti Sony WH-1000XM5 negru" = "Sony WH-1000XM5 Wireless Noise Cancelling Headphones, Black".
+        let codes = TextMatch.modelCodes(da).intersection(TextMatch.modelCodes(db))
+        if !codes.isEmpty, let brand = TextMatch.brand(da), brand == TextMatch.brand(db) { return true }
+        if let m1 = a.mpn?.lowercased(), let m2 = b.mpn?.lowercased(), m1.count >= 4, m1 == m2 { return true }
+        return false
+    }
+
+    /// "Husa pentru …", "Ear pads for …": the title starts with an accessory word.
+    static func isAccessoryTitle(_ d: TextMatch.Doc) -> Bool {
+        d.tokens.prefix(3).contains { Lexicon.accessoryWords.contains($0) }
+    }
+
+    /// EAN-13 and UPC-A (12 digits) name the same product: compare as 13 digits.
+    static func normalizedGTIN(_ g: String?) -> String? {
+        guard let g else { return nil }
+        let digits = g.filter(\.isNumber)
+        guard digits.count >= 8, Set(digits) != ["0"] else { return nil }
+        return digits.count < 13 ? String(repeating: "0", count: 13 - digits.count) + digits : String(digits.suffix(13))
     }
 
     /// A word the lexicon doesn't know: a brand, model or rare product name the user typed on purpose.
@@ -343,7 +412,8 @@ public struct Ranker: Sendable {
 }
 
 extension Product {
-    var region: String {
+    /// "RO" for shops in Romania (and Moldova), "INTL" otherwise.
+    public var region: String {
         if store.hasPrefix("Amazon") { return "INTL" }
         // Shops found on the web are named by their domain.
         if store.contains(".") { return store.hasSuffix(".ro") || store.hasSuffix(".md") ? "RO" : "INTL" }
